@@ -14,8 +14,13 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
+import { eliminarTodasLasEntregas } from "@/lib/api";
+import { revalidarEntregas } from "@/lib/entregas";
+import { mutate as mutateGlobal } from "swr";
 import { useSesion } from "@/lib/SesionProvider";
 import { claseBoton, EncabezadoPagina, Icono } from "@/components/ui";
+import { ModalConfirmarLimpieza } from "@/components/entregas/ModalConfirmarLimpieza";
 import { SeccionSedes } from "@/components/creador/SeccionSedes";
 import { SeccionEmpleados } from "@/components/creador/SeccionEmpleados";
 import { SeccionPuntos } from "@/components/creador/SeccionPuntos";
@@ -36,6 +41,11 @@ const PESTANAS: { id: Pestana; etiqueta: string }[] = [
 export default function CreadorPage() {
   const { esAdmin } = useSesion();
   const [pestana, setPestana] = useState<Pestana>("sedes");
+  const [limpiezaModalAbierta, setLimpiezaModalAbierta] = useState(false);
+  const [limpiezaResultado, setLimpiezaResultado] = useState<{
+    entregas_borradas: number;
+    logs_borrados: number;
+  } | null>(null);
 
   // Solo admin: el backend ya responde 403 a los demas, esto evita mostrar
   // una pantalla que no puede cargar nada.
@@ -93,6 +103,48 @@ export default function CreadorPage() {
       {pestana === "receptores" ? <SeccionReceptores /> : null}
       {pestana === "tipos" ? <SeccionTipos /> : null}
       {pestana === "usuarios" ? <SeccionUsuariosDashboard /> : null}
+
+      {/* Zona de peligro: solo admin (esta pagina ya lo exige). */}
+      <section className="flex flex-col gap-3 rounded-lg border border-danger/30 bg-danger/5 p-4 sm:p-5">
+        <div>
+          <h2 className="text-sm font-semibold text-danger-fg">Zona de peligro</h2>
+          <p className="text-xs text-muted">
+            Borra permanentemente todas las entregas, productos y logs del sistema. Pensado para
+            resetear datos de prueba -- no toca las fotos ya subidas a Storage.
+          </p>
+        </div>
+        <div>
+          <button
+            onClick={() => setLimpiezaModalAbierta(true)}
+            className="rounded-md border border-danger/40 px-3 py-1.5 text-xs font-medium text-danger-fg transition hover:bg-danger/10 disabled:opacity-50"
+          >
+            Eliminar todos los productos
+          </button>
+        </div>
+        {limpiezaResultado ? (
+          <p className="text-xs text-muted">
+            Última limpieza: {limpiezaResultado.entregas_borradas} entregas y{" "}
+            {limpiezaResultado.logs_borrados} logs borrados.
+          </p>
+        ) : null}
+      </section>
+
+      {limpiezaModalAbierta ? (
+        <ModalConfirmarLimpieza
+          onCerrar={() => setLimpiezaModalAbierta(false)}
+          onConfirmar={async () => {
+            const resultado = await eliminarTodasLasEntregas();
+            setLimpiezaResultado(resultado);
+            setLimpiezaModalAbierta(false);
+            toast.success(
+              `Se eliminaron ${resultado.entregas_borradas} entregas y ${resultado.logs_borrados} logs`
+            );
+            revalidarEntregas();
+            // El tablero cachea los logs (devoluciones): se revalidan.
+            mutateGlobal("logs");
+          }}
+        />
+      ) : null}
     </main>
   );
 }

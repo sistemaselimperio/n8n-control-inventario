@@ -151,7 +151,7 @@ describe("barra de usuario", () => {
     montar();
     await userEvent.click(screen.getByRole("button", { name: "Menú de usuario" }));
     expect(screen.getByText(/Ana · @ana/)).toBeInTheDocument();
-    expect(screen.getByText("Administrador")).toBeInTheDocument();
+    expect(within(screen.getByRole("menu")).getByText("Administrador")).toBeInTheDocument();
   });
 
   it("Cerrar sesion borra la sesion y recarga en /login", async () => {

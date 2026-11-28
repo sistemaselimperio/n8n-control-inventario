@@ -1,6 +1,6 @@
 "use client";
 
-// Guard de rutas + barra de usuario, montado en el layout raiz. La sesion vive
+// Guard de rutas + barra de navegacion y usuario, montado en el layout raiz. La sesion vive
 // en localStorage (no en cookie), asi que el guard es del lado del cliente: no
 // se renderiza nada protegido hasta saber que hay sesion, para no mostrar un
 // destello del panel a quien no inicio sesion.
@@ -59,10 +59,12 @@ export function GuardaSesion({ children }: { children: ReactNode }) {
   }
 
   return (
-    <>
-      <BarraUsuario />
-      {children}
-    </>
+    <div className="flex min-h-dvh flex-1 flex-col lg:flex-row">
+      <BarraLateral />
+      {/* Columna de contenido: todo lo que queda a la derecha de la barra
+          lateral; las paginas se centran solas dentro de ella. */}
+      <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+    </div>
   );
 }
 
@@ -134,14 +136,17 @@ function IconoNav({ children }: { children: ReactNode }) {
   );
 }
 
-// Primer enlace de cada grupo (salvo el primero de todos): lleva el separador
-// vertical delante; el de configuracion ademas se va al extremo derecho.
-const claseInicioGrupo = (e: EnlaceNav, i: number) => {
-  if (i === 0 || ENLACES_NAV[i - 1].grupo === e.grupo) return "";
-  const separador =
-    "relative ml-1 pl-1 before:absolute before:left-0 before:top-1/2 before:h-5 before:w-px before:-translate-y-1/2 before:bg-white/15";
-  return e.grupo === "configuracion" ? `${separador} md:ml-auto` : separador;
-};
+// Grupos del menu, en orden. En la barra lateral cada uno lleva su rotulo; en
+// la fila horizontal del celular los rotulos se ocultan y un separador fino
+// divide un grupo del siguiente.
+const GRUPOS_NAV: { id: GrupoNav; etiqueta: string }[] = [
+  { id: "operacion", etiqueta: "Operación" },
+  { id: "analisis", etiqueta: "Análisis" },
+  { id: "configuracion", etiqueta: "Configuración" },
+];
+
+const SEPARADOR_GRUPO_MOVIL =
+  "relative ml-1 pl-1 before:absolute before:left-0 before:top-1/2 before:h-5 before:w-px before:-translate-y-1/2 before:bg-white/15 lg:ml-0 lg:pl-0 lg:before:hidden";
 
 const esActiva = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
@@ -166,20 +171,21 @@ function Candado() {
   );
 }
 
-// Pestañas subrayadas sobre el azul noche: la activa se ilumina a blanco y
-// lleva una barra de 3px en el verde de marca pegada al borde inferior; las
-// demas quedan en el gris azulado de la barra. El anillo de foco va hacia
-// adentro (offset negativo) para que el scroll horizontal no lo recorte.
+// Items sobre el azul noche. Hasta lg son pestañas de una fila que hace scroll
+// horizontal: la activa se ilumina a blanco y lleva una barra de 3px en el
+// verde de marca pegada al borde inferior. Desde lg son filas de la barra
+// lateral: la activa lleva fondo suave y la barra verde pasa al borde
+// izquierdo. El anillo de foco va hacia adentro (offset negativo) para que
+// ningun contenedor con scroll lo recorte.
 const CLASE_ITEM_NAV =
-  "relative flex min-h-11 items-center gap-1.5 whitespace-nowrap px-3 text-sm transition-colors duration-150 focus-visible:outline-offset-[-2px] after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:rounded-t-sm";
+  "relative flex min-h-11 items-center gap-2 whitespace-nowrap rounded-md px-3 text-sm transition-colors duration-150 focus-visible:outline-offset-[-2px] after:absolute after:bottom-0 after:left-3 after:right-3 after:h-[3px] after:rounded-t-sm lg:after:bottom-2 lg:after:left-0 lg:after:right-auto lg:after:top-2 lg:after:h-auto lg:after:w-[3px] lg:after:rounded-full";
 
 const claseItemNav = (activo: boolean) =>
   `${CLASE_ITEM_NAV} ${
     activo
-      ? "font-semibold text-white after:bg-campo"
-      : "font-medium text-cielo-ink after:bg-transparent hover:text-white hover:after:bg-white/25"
+      ? "font-semibold text-white after:bg-campo lg:bg-white/10"
+      : "font-medium text-cielo-ink after:bg-transparent hover:text-white hover:after:bg-white/25 lg:hover:bg-white/10 lg:hover:after:bg-transparent"
   }`;
-
 
 // Iniciales del avatar: primera letra de las dos primeras palabras del nombre.
 const iniciales = (nombre: string) =>
@@ -190,7 +196,11 @@ const iniciales = (nombre: string) =>
     .map((p) => p[0]?.toUpperCase() ?? "")
     .join("") || "?";
 
-function BarraUsuario() {
+// Barra de navegacion: barra lateral fija desde lg y barra superior compacta
+// (logo + usuario, con las secciones en una segunda fila con scroll) debajo
+// de lg. Es un unico arbol de elementos que cambia de disposicion con CSS, asi
+// la logica de bloqueo y de seccion activa no se duplica.
+function BarraLateral() {
   const { usuario, logout, esAdmin } = useSesion();
   const pathname = usePathname();
   const [menuAbierto, setMenuAbierto] = useState(false);
@@ -222,15 +232,14 @@ function BarraUsuario() {
   // Todas las secciones se muestran: las que el usuario no puede abrir quedan
   // bloqueadas (con candado y sin enlace) en lugar de desaparecer del menu.
   const permitido = (e: EnlaceNav) => (!e.soloAdmin || esAdmin) && rutaPermitida(usuario, e.href);
-  const enlaceSimple = (e: EnlaceNav, i: number) => {
-    const claseLi = `flex shrink-0 ${claseInicioGrupo(e, i)}`;
+  const enlaceSimple = (e: EnlaceNav) => {
     if (!permitido(e)) {
       return (
-        <li key={e.href} className={claseLi}>
+        <li key={e.href} className="flex shrink-0">
           <span
             aria-disabled="true"
             title={AVISO_BLOQUEADO}
-            className={`${CLASE_ITEM_NAV} cursor-not-allowed font-medium text-cielo-ink/50`}
+            className={`${CLASE_ITEM_NAV} w-full cursor-not-allowed font-medium text-cielo-ink/50`}
           >
             <IconoNav>{e.icono}</IconoNav>
             {e.etiqueta}
@@ -242,7 +251,7 @@ function BarraUsuario() {
     }
     const activa = esActiva(pathname, e.href);
     return (
-      <li key={e.href} className={claseLi}>
+      <li key={e.href} className="flex shrink-0 lg:block">
         <Link
           ref={activa ? activaRef : undefined}
           href={e.href}
@@ -257,37 +266,44 @@ function BarraUsuario() {
   };
 
   return (
-    <header className="sticky top-0 z-30 bg-brand-night">
-      {/* Una sola barra: logo, pestañas y usuario. En el celular las pestañas
-          bajan a una segunda fila de borde a borde que hace scroll horizontal
-          dentro de si misma (la pagina nunca se desplaza de lado); desde md
-          van en la misma fila, con la barra verde de la activa pegada al borde
-          inferior de la barra. */}
-      <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-4 px-4 sm:px-6">
-        <Link
-          href="/entregas"
-          className="order-1 flex h-14 shrink-0 items-center rounded-md md:h-16"
-          aria-label="Panel de despachos, El Imperio"
-        >
-          <Logo tamano="compacto" animado={animarLogo} />
-        </Link>
+    <aside className="sticky top-0 z-30 flex flex-wrap items-center gap-x-4 bg-brand-night lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-x-0 lg:self-start">
+      <Link
+        href="/entregas"
+        className="order-1 flex h-14 shrink-0 items-center rounded-md px-4 sm:px-6 lg:mb-4 lg:h-20 lg:px-5"
+        aria-label="Panel de despachos, El Imperio"
+      >
+        <Logo tamano="compacto" animado={animarLogo} />
+      </Link>
 
-        <nav
-          aria-label="Principal"
-          className="order-3 -mx-4 w-[calc(100%+2rem)] border-t border-white/10 sm:-mx-6 sm:w-[calc(100%+3rem)] md:order-2 md:mx-0 md:w-auto md:min-w-0 md:flex-1 md:self-stretch md:border-t-0"
-        >
-          <ul className="flex h-full overflow-x-auto px-1 [scrollbar-color:var(--color-cielo-hover)_transparent] [scrollbar-width:thin] sm:px-3 md:px-0">
-            {ENLACES_NAV.map(enlaceSimple)}
-          </ul>
-        </nav>
+      <nav
+        aria-label="Principal"
+        className="order-3 flex w-full overflow-x-auto border-t border-white/10 px-1 [scrollbar-color:var(--color-cielo-hover)_transparent] [scrollbar-width:thin] sm:px-3 lg:order-2 lg:flex-col lg:gap-1 lg:overflow-x-visible lg:overflow-y-auto lg:border-t-0 lg:px-2 lg:pb-4"
+      >
+        {GRUPOS_NAV.map((g, i) => (
+          <div
+            key={g.id}
+            role="group"
+            aria-label={g.etiqueta}
+            className={`flex shrink-0 lg:flex-col ${i > 0 ? SEPARADOR_GRUPO_MOVIL : ""} ${i > 0 ? "lg:mt-3" : ""}`}
+          >
+            <p aria-hidden className="hidden px-3 pb-1 text-xs text-cielo-ink/70 lg:block">
+              {g.etiqueta}
+            </p>
+            <ul className="flex lg:flex-col lg:gap-0.5">
+              {ENLACES_NAV.filter((e) => e.grupo === g.id).map(enlaceSimple)}
+            </ul>
+          </div>
+        ))}
+      </nav>
 
-        <div className="relative order-2 ml-auto flex shrink-0 items-center md:order-3 md:ml-0">
+      <div className="order-2 ml-auto flex shrink-0 items-center px-4 sm:px-6 lg:order-3 lg:ml-0 lg:mt-auto lg:block lg:border-t lg:border-white/10 lg:p-2">
+        <div className="relative">
           <button
             onClick={() => setMenuAbierto((a) => !a)}
             aria-haspopup="menu"
             aria-expanded={menuAbierto}
             aria-label="Menú de usuario"
-            className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-full py-1 pl-1 pr-2 text-left transition-colors duration-150 hover:bg-white/10"
+            className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-full py-1 pl-1 pr-2 text-left transition-colors duration-150 hover:bg-white/10 lg:rounded-md"
           >
             <span
               aria-hidden
@@ -295,11 +311,16 @@ function BarraUsuario() {
             >
               {iniciales(usuario.nombre)}
             </span>
-            <span className="hidden max-w-40 truncate text-sm font-medium text-white sm:block">{usuario.nombre}</span>
+            <span className="hidden min-w-0 flex-col sm:flex lg:flex-1">
+              <span className="max-w-40 truncate text-sm font-medium text-white lg:max-w-none">{usuario.nombre}</span>
+              <span className="hidden text-xs text-cielo-ink lg:block">{ETIQUETA_ROL[usuario.rol]}</span>
+            </span>
             <svg
               aria-hidden
               viewBox="0 0 24 24"
-              className={`h-4 w-4 text-cielo-ink transition-transform duration-150 ${menuAbierto ? "rotate-180" : ""}`}
+              className={`h-4 w-4 shrink-0 text-cielo-ink transition-transform duration-150 ${
+                menuAbierto ? "rotate-180 lg:rotate-0" : "lg:rotate-180"
+              }`}
               fill="none"
               stroke="currentColor"
               strokeWidth={2}
@@ -314,7 +335,7 @@ function BarraUsuario() {
               <div className="fixed inset-0 z-40" onClick={() => setMenuAbierto(false)} />
               <div
                 role="menu"
-                className="absolute right-0 top-full z-50 mt-1 flex w-60 flex-col rounded-lg border border-line bg-surface py-1 shadow-md shadow-brand-night/10"
+                className="absolute right-0 top-full z-50 mt-1 flex w-60 flex-col rounded-lg border border-line bg-surface py-1 shadow-md shadow-brand-night/10 lg:bottom-full lg:left-0 lg:right-auto lg:top-auto lg:mb-2 lg:mt-0"
               >
                 <div className="flex flex-col gap-1.5 border-b border-line px-3 pb-2.5 pt-2">
                   <p className="truncate text-sm font-semibold text-ink">
@@ -349,9 +370,9 @@ function BarraUsuario() {
         </div>
       </div>
       {/* Portal al body: el modal no debe depender del contexto de apilamiento
-          (sticky + z-30) del header para quedar centrado sobre toda la pantalla. */}
+          (sticky + z-30) de la barra para quedar centrado sobre toda la pantalla. */}
       {cambiando ? createPortal(<ModalCambiarPassword onCerrar={() => setCambiando(false)} />, document.body) : null}
-    </header>
+    </aside>
   );
 }
 

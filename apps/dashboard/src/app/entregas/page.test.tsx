@@ -14,7 +14,6 @@ vi.mock("next/navigation", () => ({
 
 const api = vi.hoisted(() => ({
   descargarExport: vi.fn(),
-  eliminarTodasLasEntregas: vi.fn(),
   fetchEntregas: vi.fn(),
   fetchLogs: vi.fn(),
   fetchSedes: vi.fn(),
@@ -250,30 +249,26 @@ describe("pagina de entregas: exportar", () => {
   });
 });
 
-describe("pagina de entregas: zona de peligro", () => {
-  it("solo la ve el admin", async () => {
-    sesion.esAdmin = false;
+describe("pagina de entregas: hallazgo y por revisar", () => {
+  it("el encabezado resume lo que hay por revisar y el bloque lista la entrega", async () => {
     montar();
-    await screen.findByText("Entregas", { selector: "h1" });
-    expect(screen.queryByText("Zona de peligro")).toBeNull();
+    expect(await screen.findByText(/1 por revisar · la más antigua de las/)).toBeInTheDocument();
+    const bloque = screen.getByRole("heading", { name: /Por revisar/ }).closest("section")!;
+    expect(within(bloque).getByText("300")).toBeInTheDocument();
+    expect(within(bloque).queryByRole("button", { name: "Ver todas" })).toBeNull();
   });
 
-  it("limpieza total: pide la palabra, borra y muestra el resultado", async () => {
-    api.eliminarTodasLasEntregas.mockResolvedValue({ entregas_borradas: 3, logs_borrados: 9 });
+  it("Revisar abre la misma revision en linea que el clic en la fila", async () => {
     montar();
-    await userEvent.click(await screen.findByRole("button", { name: "Eliminar todos los productos" }));
-    await userEvent.type(screen.getByLabelText(/Escribe/), "ELIMINAR TODO");
-    await userEvent.click(screen.getByRole("button", { name: "Eliminar todo" }));
-    await waitFor(() => expect(api.eliminarTodasLasEntregas).toHaveBeenCalledOnce());
-    expect(toast.success).toHaveBeenCalledWith("Se eliminaron 3 entregas y 9 logs");
-    expect(await screen.findByText(/Última limpieza: 3 entregas y 9 logs borrados/)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Escribe/)).toBeNull();
+    const bloque = (await screen.findByRole("heading", { name: /Por revisar/ })).closest("section")!;
+    await userEvent.click(within(bloque).getByRole("button", { name: /Revisar/ }));
+    expect(await screen.findByText("Revisa estos campos antes de aprobar:")).toBeInTheDocument();
   });
 
-  it("sin escribir la palabra no se llama al backend", async () => {
+  it("sin entregas por revisar no hay bloque y el encabezado cae a sin terminar", async () => {
+    api.fetchEntregas.mockResolvedValue([DATOS[0], DATOS[1]]);
     montar();
-    await userEvent.click(await screen.findByRole("button", { name: "Eliminar todos los productos" }));
-    expect(screen.getByRole("button", { name: "Eliminar todo" })).toBeDisabled();
-    expect(api.eliminarTodasLasEntregas).not.toHaveBeenCalled();
+    expect(await screen.findByText("1 entrega sin terminar")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Por revisar/ })).toBeNull();
   });
 });

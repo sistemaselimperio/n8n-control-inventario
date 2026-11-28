@@ -323,7 +323,7 @@ export function TarjetaFiltros({
 // suave en filas pares y resalte al pasar el cursor (sobre fondo claro).
 export const CLASE_TABLA = "w-full text-left text-sm";
 export const CLASE_THEAD = "border-b border-line text-xs text-muted";
-export const CLASE_TBODY = "divide-y divide-line [&>tr:nth-child(even)]:bg-page/60";
+export const CLASE_TBODY = "divide-y divide-line";
 export const CLASE_FILA_CLICABLE =
   "min-h-11 cursor-pointer transition-colors duration-150 hover:bg-surface-2! focus-visible:bg-surface-2!";
 

@@ -1,21 +1,20 @@
 "use client";
 
-// Pagina principal: tablero "Cómo va hoy", cola "Por revisar" (admin/
-// supervisor) y el historial completo de entregas con buscador, filtros
-// segmentados (estado, flujo, fechas, sede), tabla, exports y zona de peligro
-// (solo admin). Los filtros de estado y flujo viven en la URL
+// Pagina principal: hallazgo del dia en el encabezado, tablero "Hoy", bloque
+// "Por revisar" y el historial completo de entregas con buscador, filtros
+// segmentados (estado, flujo, fechas, sede), tabla y exports. La zona de
+// peligro (borrado total) vive en Administracion. Los filtros de estado y flujo viven en la URL
 // (?estado=...&flujo=...): las tarjetas del tablero los fijan directamente y
 // asi se pueden compartir.
 
 import { Fragment, Suspense, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import useSWR, { mutate as mutateGlobal } from "swr";
+import useSWR from "swr";
 import { toast } from "sonner";
 import {
   descargarExport,
   type FormatoExport,
   TIPOS_REMISION,
-  eliminarTodasLasEntregas,
   fetchEntregas,
   fetchLogs,
   fetchSedes,
@@ -42,6 +41,7 @@ import {
   claseBoton,
   EncabezadoPagina,
   Icono,
+  Panel,
   Pildora,
 } from "@/components/ui";
 import {
@@ -61,7 +61,6 @@ import { FilaRevision } from "@/components/entregas/FilaRevision";
 import { Folio } from "@/components/entregas/Folio";
 import { IconoModificadaAdmin } from "@/components/entregas/IconoModificadaAdmin";
 import { IndicadorEnVivo } from "@/components/entregas/IndicadorEnVivo";
-import { ModalConfirmarLimpieza } from "@/components/entregas/ModalConfirmarLimpieza";
 import { ModalDetalleEntrega } from "@/components/entregas/ModalDetalleEntrega";
 import { ResumenHoy } from "@/components/entregas/ResumenHoy";
 
@@ -191,11 +190,9 @@ function EntregasContenido() {
   // boton "Ver fotos" lo abre en cualquier estado.
   const [entregaDetalle, setEntregaDetalle] = useState<Entrega | null>(null);
 
-  // Rol de la sesion: la zona de peligro y el borrado son solo admin.
-  // Consulta (!puedeEditar) no ve la cola ni la tarjeta "Para revisión".
-  const { esAdmin, puedeEditar } = useSesion();
+  // Consulta (!puedeEditar) no ve la tarjeta "Para revisión".
+  const { puedeEditar } = useSesion();
 
-  const [limpiezaModalAbierta, setLimpiezaModalAbierta] = useState(false);
   // Export en curso (los exports piden sesion: se bajan por fetch, no por link).
   const [descargando, setDescargando] = useState<FormatoExport | null>(null);
   const descargar = async (formato: FormatoExport) => {
@@ -208,10 +205,6 @@ function EntregasContenido() {
       setDescargando(null);
     }
   };
-  const [limpiezaResultado, setLimpiezaResultado] = useState<{
-    entregas_borradas: number;
-    logs_borrados: number;
-  } | null>(null);
 
   const error = entregasError instanceof Error ? entregasError.message : null;
 
@@ -248,6 +241,48 @@ function EntregasContenido() {
     } satisfies Record<FiltroEstado, number>;
   }, [entregasTabla, filtroFlujo]);
 
+  // Entregas por revisar (sobre el listado sin filtrar del tablero), de la mas
+  // antigua a la mas reciente: de aqui salen el hallazgo del encabezado y el
+  // bloque "Por revisar".
+  const porRevisar = useMemo(
+    () =>
+      (entregasResumen ?? [])
+        .filter((e) => e.estado === "pendiente_revision")
+        .sort((a, b) => (a.capturado_at ?? "").localeCompare(b.capturado_at ?? "")),
+    [entregasResumen],
+  );
+  const sinTerminar = useMemo(
+    () => (entregasResumen ?? []).filter((e) => tienePendiente(e) && e.estado !== "pendiente_revision").length,
+    [entregasResumen],
+  );
+  const hallazgo = (() => {
+    if (porRevisar.length > 0) {
+      const masAntigua = porRevisar[0].capturado_at;
+      const hora = masAntigua
+        ? new Date(masAntigua).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", hour12: false })
+        : null;
+      return `${porRevisar.length} por revisar${hora ? ` · la más antigua de las ${hora}` : ""}`;
+    }
+    if (sinTerminar > 0) return `${sinTerminar} ${sinTerminar === 1 ? "entrega sin terminar" : "entregas sin terminar"}`;
+    return "Todo al día";
+  })();
+
+  const irAlHistorial = () => {
+    // El panel se pinta en el mismo ciclo: se espera al siguiente cuadro.
+    setTimeout(() => document.getElementById("historial")?.scrollIntoView?.({ behavior: "smooth", block: "start" }), 0);
+  };
+  const verTodasPorRevisar = () => {
+    setFiltroEstado("revision");
+    irAlHistorial();
+  };
+  // Mismo efecto que tocar la fila en la tabla (abre la revision en linea). Si
+  // un filtro la esconde, se quitan los filtros para que aparezca.
+  const revisar = (e: Entrega) => {
+    if (!entregasFiltradas?.some((x) => x.id === e.id)) limpiarFiltros();
+    setEnRevision(e.id);
+    irAlHistorial();
+  };
+
   const elegirModoFecha = (m: ModoFecha) => {
     setModoFecha(m);
     const rango = rangoDeAtajo(m, new Date());
@@ -277,7 +312,7 @@ function EntregasContenido() {
     <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
       <EncabezadoPagina
         titulo="Entregas"
-        descripcion="Historial completo, ordenado por más reciente."
+        descripcion={hallazgo}
         acciones={
           <>
             <IndicadorEnVivo enVivo={enVivo} />
@@ -310,7 +345,7 @@ function EntregasContenido() {
 
       {/* Tablero del dia: cada tarjeta con filtro fija estado/flujo aqui mismo. */}
       <section className="flex flex-col gap-3">
-        <h2 className="text-base font-semibold text-ink">Cómo va hoy</h2>
+        <h2 className="text-base font-semibold text-ink">Hoy</h2>
         <ResumenHoy
           entregas={entregasResumen}
           logs={logs}
@@ -322,10 +357,59 @@ function EntregasContenido() {
         />
       </section>
 
+      {porRevisar.length > 0 ? (
+        <Panel
+          titulo="Por revisar"
+          conteo={String(porRevisar.length)}
+          conRelleno={false}
+          acciones={
+            porRevisar.length > 5 ? (
+              <button type="button" onClick={verTodasPorRevisar} className={claseBoton("secundario")}>
+                Ver todas
+              </button>
+            ) : null
+          }
+        >
+          <ul className="divide-y divide-line">
+            {porRevisar.slice(0, 5).map((e) => (
+              // Fila de dos lineas: folio arriba, sede y hora debajo en gris; la
+              // accion queda siempre a la derecha (tambien en el celular).
+              <li key={e.id} className="flex items-center gap-4 px-4 py-2.5 sm:px-5">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <Folio tipo={e.tipo} numero={e.indicativo_numero} />
+                  <span className="truncate text-sm text-muted">
+                    {nombreSedeCorto(e.sede_origen_nombre) ?? e.sede_origen_id}
+                    {" · "}
+                    <span className="tabular-nums">
+                  {e.capturado_at
+                    ? new Date(e.capturado_at).toLocaleString("es-CO", {
+                        day: "numeric",
+                        month: "short",
+                        hour: "numeric",
+                        minute: "2-digit",
+                        hour12: false,
+                      })
+                    : "—"}
+                    </span>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => revisar(e)}
+                  aria-label={`Revisar ${e.tipo} ${e.indicativo_numero}`}
+                  className={claseBoton("secundario", "shrink-0")}
+                >
+                  Revisar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
 
       {/* Historial: titulo con total, estado como pestañas con conteo, una
           barra compacta (buscador + filtros "Etiqueta: valor") y la tabla. */}
-      <section aria-labelledby="historial-titulo" className="rounded-lg border border-line bg-surface">
+      <section id="historial" aria-labelledby="historial-titulo" className="scroll-mt-20 rounded-lg border border-line bg-surface">
         <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-3 sm:px-5">
           <h2 id="historial-titulo" className="text-base font-semibold text-ink">
             Historial
@@ -521,32 +605,6 @@ function EntregasContenido() {
         ) : null}
       </section>
 
-      {esAdmin ? (
-        <section className="flex flex-col gap-3 rounded-lg border border-danger/30 bg-danger/5 p-4 sm:p-5">
-          <div>
-            <h2 className="text-sm font-semibold text-danger-fg">Zona de peligro</h2>
-            <p className="text-xs text-muted">
-              Borra permanentemente todas las entregas, productos y logs del sistema. Pensado para
-              resetear datos de prueba -- no toca las fotos ya subidas a Storage.
-            </p>
-          </div>
-          <div>
-            <button
-              onClick={() => setLimpiezaModalAbierta(true)}
-              className="rounded-md border border-danger/40 px-3 py-1.5 text-xs font-medium text-danger-fg transition hover:bg-danger/10 disabled:opacity-50"
-            >
-              Eliminar todos los productos
-            </button>
-          </div>
-          {limpiezaResultado ? (
-            <p className="text-xs text-muted">
-              Última limpieza: {limpiezaResultado.entregas_borradas} entregas y{" "}
-              {limpiezaResultado.logs_borrados} logs borrados.
-            </p>
-          ) : null}
-        </section>
-      ) : null}
-
       {entregaDetalle ? (
         <ModalDetalleEntrega
           entrega={entregaDetalle}
@@ -558,23 +616,6 @@ function EntregasContenido() {
           onEditado={() => {
             setEntregaDetalle(null);
             revalidarEntregas();
-          }}
-        />
-      ) : null}
-
-      {limpiezaModalAbierta ? (
-        <ModalConfirmarLimpieza
-          onCerrar={() => setLimpiezaModalAbierta(false)}
-          onConfirmar={async () => {
-            const resultado = await eliminarTodasLasEntregas();
-            setLimpiezaResultado(resultado);
-            setLimpiezaModalAbierta(false);
-            toast.success(
-              `Se eliminaron ${resultado.entregas_borradas} entregas y ${resultado.logs_borrados} logs`
-            );
-            revalidarEntregas();
-            // El tablero cachea los logs (devoluciones): se revalidan.
-            mutateGlobal("logs");
           }}
         />
       ) : null}
