@@ -110,7 +110,7 @@ describe("Boton y claseBoton", () => {
   it("claseBoton agrega la variante y las clases extra", () => {
     expect(claseBoton("peligro", "w-full")).toContain("bg-danger-solid");
     expect(claseBoton("peligro", "w-full")).toContain("w-full");
-    expect(claseBoton()).toContain("border-line-strong");
+    expect(claseBoton()).toContain("bg-surface");
   });
 });
 

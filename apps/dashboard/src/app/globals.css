@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
-/* Panel operativo en tema claro "cielo y campo", con los colores del logo de
-   Comercializadora El Imperio: barra superior en azul noche (#081633) con la
-   seccion activa subrayada en verde pasto (#3D8E33) y el usuario como avatar
-   dorado (#F5C542), fondo claro calido (#F5F5F0), tarjetas blancas
-   y texto verde casi negro. El verde de marca es el acento de accion (botones,
+/* Panel operativo en tema claro "marco y hoja", con los colores del logo de
+   Comercializadora El Imperio: un marco verde salvia (#EEF2EC) que une la barra
+   lateral y la barra superior, el contenido sobre una hoja blanca con borde
+   fino, el usuario como avatar dorado (#F5C542), tarjetas blancas y texto
+   verde casi negro. El verde de marca es el acento de accion (botones,
    seleccion, "entregado") y el ambar #E0A526 lo pendiente. Sin fondos azules en el
    contenido. No sigue prefers-color-scheme: es una herramienta interna de sede.
    Contrastes WCAG medidos (todo el texto >= 4.5:1 sobre page, surface y surface-2):
@@ -16,11 +16,15 @@
    dorado 7.3, blanco sobre danger-solid 6.5. */
 @theme {
   /* Fondos y bordes */
-  --color-page: #f5f5f0;
+  --color-page: #eef2ec; /* marco salvia: barra lateral, barra superior y fondo */
   --color-surface: #ffffff;
   --color-surface-2: #efefe8; /* paso entre la tarjeta blanca y el fondo: zonas, hover, visor */
-  --color-line: #e2e2d8;
+  --color-line: #e3e7e1;
   --color-line-strong: #878a79;
+  --color-frame-active: #dde5da; /* item activo de la barra lateral sobre el marco */
+  --color-frame-ink: #3b4a3e; /* texto de los items de la barra lateral */
+  --color-warn-soft: #fdf3dc; /* fondo ambar palido de conteos (texto warn: 6.3:1) */
+  --color-ok-soft: #f1f7ef; /* fondo verde palido de la opcion elegida */
 
   /* Texto (>= 4.5:1 sobre page, surface y surface-2) */
   --color-ink: #1b2b1e;

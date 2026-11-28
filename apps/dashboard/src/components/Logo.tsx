@@ -6,7 +6,7 @@
 
 import Image from "next/image";
 
-export type TamanoLogo = "compacto" | "grande";
+export type TamanoLogo = "marca" | "compacto" | "grande";
 
 const NOMBRE_ACCESIBLE = "Panel de despachos, El Imperio";
 
@@ -14,6 +14,12 @@ const ESTILOS: Record<
   TamanoLogo,
   { raiz: string; marca: string; px: number }
 > = {
+  // 28px, para la cabecera de la barra lateral (acompaña al texto "El Imperio").
+  marca: {
+    raiz: "flex-row gap-2.5",
+    marca: "h-7 w-7 rounded-md",
+    px: 28,
+  },
   compacto: {
     raiz: "flex-row gap-2.5",
     marca: "h-10 w-10 rounded-md",

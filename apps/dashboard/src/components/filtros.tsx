@@ -56,8 +56,9 @@ export const PUNTO_TONO: Record<TonoPildora, string> = {
   neutro: "bg-line-strong",
 };
 
-// Pestañas subrayadas de una sola eleccion (aria-pressed), con punto de color
-// y conteo opcionales. En el celular se deslizan hacia los lados.
+// Tarjetas de conteo de una sola eleccion (aria-pressed): rotulo de 13px sobre
+// el valor; la elegida lleva borde verde y relleno verde palido. En el celular
+// se acomodan en varias filas.
 export function PestanasConteo<T extends string>({
   etiqueta,
   opciones,
@@ -73,7 +74,7 @@ export function PestanasConteo<T extends string>({
   sinConteo?: boolean;
 }) {
   return (
-    <div role="group" aria-label={etiqueta} className="flex gap-1 overflow-x-auto border-b border-line px-2 sm:px-3">
+    <div role="group" aria-label={etiqueta} className="flex flex-wrap gap-2 px-4 py-3.5 sm:px-5">
       {opciones.map((o) => {
         const activo = valor === o.valor;
         return (
@@ -82,14 +83,13 @@ export function PestanasConteo<T extends string>({
             type="button"
             aria-pressed={activo}
             onClick={() => onCambio(o.valor)}
-            className={`relative inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap px-2.5 text-sm transition-colors duration-150 after:absolute after:inset-x-1.5 after:bottom-0 after:h-0.5 after:rounded-full ${
-              activo ? "font-semibold text-ink after:bg-ok" : "text-muted after:bg-transparent hover:text-ink"
+            className={`min-h-11 min-w-[130px] cursor-pointer rounded-lg border-[1.5px] px-3 py-2 text-left transition-colors duration-150 ${
+              activo ? "border-ok bg-ok-soft" : "border-line hover:bg-surface-2/60"
             }`}
           >
-            {o.tono ? <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${PUNTO_TONO[o.tono]}`} /> : null}
-            {o.texto}
+            <span className="block text-[13px] text-muted">{o.texto}</span>
             {sinConteo || o.conteo === undefined ? null : (
-              <span className={`font-normal tabular-nums ${activo ? "text-ok-fg" : "text-subtle"}`}>{o.conteo}</span>
+              <span className="block font-semibold tabular-nums text-ink">{o.conteo}</span>
             )}
           </button>
         );

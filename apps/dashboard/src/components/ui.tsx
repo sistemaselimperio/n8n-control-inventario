@@ -126,7 +126,7 @@ export function Panel({
     <section
       id={id}
       aria-labelledby={id ? `${id}-titulo` : undefined}
-      className={`scroll-mt-20 overflow-hidden rounded-lg border border-line bg-surface ${className}`}
+      className={`scroll-mt-20 overflow-hidden rounded-xl border border-line bg-surface ${className}`}
     >
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -193,7 +193,7 @@ export function claseBoton(variante: VarianteBoton = "secundario", extra = ""): 
     "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50";
   const variantes: Record<VarianteBoton, string> = {
     primario: "bg-ok text-ok-on hover:bg-ok-hover font-semibold",
-    secundario: "border border-line-strong bg-surface-2 text-ink hover:bg-line",
+    secundario: "border border-line bg-surface text-ink hover:bg-surface-2",
     fantasma: "text-muted hover:bg-surface-2 hover:text-ink",
     peligro: "bg-danger-solid text-white font-semibold hover:brightness-90",
   };

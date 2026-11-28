@@ -220,8 +220,8 @@ describe("pagina de entregas: busqueda y revision", () => {
 
 describe("pagina de entregas: exportar", () => {
   it.each([
-    ["Reporte mensual (Excel)", "xlsx"],
-    ["Descargar CSV (Excel)", "csv"],
+    ["Reporte mensual", "xlsx"],
+    ["Descargar CSV", "csv"],
   ])("%s pide el formato %s", async (etiqueta, formato) => {
     montar();
     await userEvent.click(screen.getByRole("button", { name: new RegExp(etiqueta.replace(/[()]/g, "\\$&")) }));
@@ -250,9 +250,12 @@ describe("pagina de entregas: exportar", () => {
 });
 
 describe("pagina de entregas: hallazgo y por revisar", () => {
-  it("el encabezado resume lo que hay por revisar y el bloque lista la entrega", async () => {
+  it("el encabezado resume lo que hay por revisar y la tarjeta lista la entrega", async () => {
     montar();
-    expect(await screen.findByText(/1 por revisar · la más antigua de las/)).toBeInTheDocument();
+    expect(await screen.findByText("1 por revisar")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Entregas" }).parentElement).toHaveTextContent(
+      /1 por revisar · la más antigua de las/,
+    );
     const bloque = screen.getByRole("heading", { name: /Por revisar/ }).closest("section")!;
     expect(within(bloque).getByText("300")).toBeInTheDocument();
     expect(within(bloque).queryByRole("button", { name: "Ver todas" })).toBeNull();
@@ -265,10 +268,27 @@ describe("pagina de entregas: hallazgo y por revisar", () => {
     expect(await screen.findByText("Revisa estos campos antes de aprobar:")).toBeInTheDocument();
   });
 
-  it("sin entregas por revisar no hay bloque y el encabezado cae a sin terminar", async () => {
+  it("Revisar pendientes filtra el historial por revision", async () => {
+    montar();
+    await userEvent.click(await screen.findByRole("button", { name: "Revisar pendientes" }));
+    expect(nav.replace).toHaveBeenLastCalledWith(expect.stringContaining("estado=revision"), expect.anything());
+  });
+
+  it("sin entregas por revisar la tarjeta dice Nada por revisar y no hay boton primario", async () => {
     api.fetchEntregas.mockResolvedValue([DATOS[0], DATOS[1]]);
     montar();
     expect(await screen.findByText("1 entrega sin terminar")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /Por revisar/ })).toBeNull();
+    expect(screen.getByText("Nada por revisar")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Revisar pendientes" })).toBeNull();
+  });
+
+  it("?buscar= rellena el buscador del historial y lo manda al backend", async () => {
+    nav.params = new URLSearchParams("buscar=FEI%2010254");
+    montar();
+    expect(screen.getByPlaceholderText(/Buscar por tipo/)).toHaveValue("FEI 10254");
+    await waitFor(
+      () => expect(api.fetchEntregas).toHaveBeenCalledWith(expect.objectContaining({ busqueda: "FEI 10254" })),
+      { timeout: 3000 },
+    );
   });
 });

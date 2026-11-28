@@ -9,8 +9,9 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import useSWR from "swr";
 import { toast } from "sonner";
-import { cambiarPassword } from "@/lib/api";
+import { cambiarPassword, type Entrega } from "@/lib/api";
 import { Logo } from "@/components/Logo";
 import { useSesion } from "@/lib/SesionProvider";
 import { ETIQUETA_ROL, rutaInicial, rutaPermitida, type RolDashboard } from "@/lib/sesion";
@@ -59,11 +60,15 @@ export function GuardaSesion({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-dvh flex-1 flex-col lg:flex-row">
+    <div className="min-h-dvh flex-1 bg-page lg:grid lg:grid-cols-[228px_minmax(0,1fr)] lg:grid-rows-[48px_1fr]">
       <BarraLateral />
-      {/* Columna de contenido: todo lo que queda a la derecha de la barra
-          lateral; las paginas se centran solas dentro de ella. */}
-      <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+      <BuscadorGlobal />
+      {/* La hoja: el contenido vive sobre una superficie blanca con borde fino,
+          separada 8px del borde derecho e inferior de la ventana. En el celular
+          la hoja es la pantalla (sin margen ni esquinas). */}
+      <div className="flex min-w-0 flex-col bg-surface lg:col-start-2 lg:row-start-2 lg:mb-2 lg:mr-2 lg:rounded-2xl lg:border lg:border-line">
+        {children}
+      </div>
     </div>
   );
 }
@@ -127,7 +132,7 @@ function IconoNav({ children }: { children: ReactNode }) {
       className="h-4 w-4 shrink-0"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.75}
+      strokeWidth={1.6}
       strokeLinecap="round"
       strokeLinejoin="round"
     >
@@ -146,7 +151,7 @@ const GRUPOS_NAV: { id: GrupoNav; etiqueta: string }[] = [
 ];
 
 const SEPARADOR_GRUPO_MOVIL =
-  "relative ml-1 pl-1 before:absolute before:left-0 before:top-1/2 before:h-5 before:w-px before:-translate-y-1/2 before:bg-white/15 lg:ml-0 lg:pl-0 lg:before:hidden";
+  "relative ml-1 pl-1 before:absolute before:left-0 before:top-1/2 before:h-5 before:w-px before:-translate-y-1/2 before:bg-line-strong/50 lg:ml-0 lg:pl-0 lg:before:hidden";
 
 const esActiva = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
@@ -171,20 +176,16 @@ function Candado() {
   );
 }
 
-// Items sobre el azul noche. Hasta lg son pestañas de una fila que hace scroll
-// horizontal: la activa se ilumina a blanco y lleva una barra de 3px en el
-// verde de marca pegada al borde inferior. Desde lg son filas de la barra
-// lateral: la activa lleva fondo suave y la barra verde pasa al borde
-// izquierdo. El anillo de foco va hacia adentro (offset negativo) para que
-// ningun contenedor con scroll lo recorte.
+// Items sobre el marco salvia. Hasta lg son pestañas de una fila que hace
+// scroll horizontal; desde lg son filas de 34px de la barra lateral. La activa
+// lleva el relleno del marco (sin barra de color). El anillo de foco va hacia
+// adentro (offset negativo) para que ningun contenedor con scroll lo recorte.
 const CLASE_ITEM_NAV =
-  "relative flex min-h-11 items-center gap-2 whitespace-nowrap rounded-md px-3 text-sm transition-colors duration-150 focus-visible:outline-offset-[-2px] after:absolute after:bottom-0 after:left-3 after:right-3 after:h-[3px] after:rounded-t-sm lg:after:bottom-2 lg:after:left-0 lg:after:right-auto lg:after:top-2 lg:after:h-auto lg:after:w-[3px] lg:after:rounded-full";
+  "flex min-h-11 items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 text-sm transition-colors duration-150 focus-visible:outline-offset-[-2px] lg:min-h-[34px]";
 
 const claseItemNav = (activo: boolean) =>
   `${CLASE_ITEM_NAV} ${
-    activo
-      ? "font-semibold text-white after:bg-campo lg:bg-white/10"
-      : "font-medium text-cielo-ink after:bg-transparent hover:text-white hover:after:bg-white/25 lg:hover:bg-white/10 lg:hover:after:bg-transparent"
+    activo ? "bg-frame-active font-medium text-ink" : "text-frame-ink hover:bg-frame-active/60"
   }`;
 
 // Iniciales del avatar: primera letra de las dos primeras palabras del nombre.
@@ -196,15 +197,88 @@ const iniciales = (nombre: string) =>
     .map((p) => p[0]?.toUpperCase() ?? "")
     .join("") || "?";
 
-// Barra de navegacion: barra lateral fija desde lg y barra superior compacta
-// (logo + usuario, con las secciones en una segunda fila con scroll) debajo
-// de lg. Es un unico arbol de elementos que cambia de disposicion con CSS, asi
-// la logica de bloqueo y de seccion activa no se duplica.
+// Buscador global de la barra superior (solo desde lg). Ctrl/Cmd + K lo enfoca;
+// Enter lleva al historial de entregas con la busqueda ya escrita. Se oculta a
+// quien no puede abrir /entregas, pero la barra conserva su altura.
+function BuscadorGlobal() {
+  const { usuario } = useSesion();
+  const router = useRouter();
+  const [texto, setTexto] = useState("");
+  const campoRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const alTeclear = (ev: KeyboardEvent) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+        ev.preventDefault();
+        campoRef.current?.focus();
+        campoRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", alTeclear);
+    return () => window.removeEventListener("keydown", alTeclear);
+  }, []);
+
+  const puede = usuario ? rutaPermitida(usuario, "/entregas") : false;
+  const buscar = (ev: FormEvent) => {
+    ev.preventDefault();
+    const q = texto.trim();
+    if (!q) return;
+    router.push(`/entregas?buscar=${encodeURIComponent(q)}`);
+    setTexto("");
+    campoRef.current?.blur();
+  };
+
+  return (
+    <header className="sticky top-0 z-20 hidden h-12 items-center justify-center bg-page pr-4 lg:col-start-2 lg:row-start-1 lg:flex">
+      {puede ? (
+        <form
+          role="search"
+          onSubmit={buscar}
+          className="flex h-8 w-full max-w-[548px] items-center gap-2 rounded-lg border border-line bg-surface px-3 text-muted focus-within:outline focus-within:outline-2 focus-within:outline-ok"
+        >
+          <svg
+            aria-hidden
+            viewBox="0 0 24 24"
+            className="h-4 w-4 shrink-0"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            ref={campoRef}
+            type="text"
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+            aria-label="Buscar documento, sede u operador"
+            placeholder="Buscar documento, sede u operador"
+            className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
+          />
+          <kbd aria-hidden className="font-mono text-xs text-muted">
+            Ctrl K
+          </kbd>
+        </form>
+      ) : null}
+    </header>
+  );
+}
+
+// Barra de navegacion: barra lateral de 228px desde lg y, debajo de lg, una
+// barra superior de 48px (logo + usuario) con las secciones en una segunda
+// fila con scroll. Es un unico arbol de elementos que cambia de disposicion
+// con CSS, asi la logica de bloqueo y de seccion activa no se duplica.
 function BarraLateral() {
   const { usuario, logout, esAdmin } = useSesion();
   const pathname = usePathname();
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [cambiando, setCambiando] = useState(false);
+  // Solo lee lo que la pantalla de Entregas ya cargo (sin fetcher no pide nada):
+  // si todavia no hay datos, el conteo simplemente no se muestra.
+  const { data: entregasCargadas } = useSWR<Entrega[]>("entregas");
+  const porRevisar = (entregasCargadas ?? []).filter((e) => e.estado === "pendiente_revision").length;
   // En pantallas angostas la fila de pestañas hace scroll: al cambiar de ruta
   // se trae la pestaña activa a la vista para que no quede escondida.
   const activaRef = useRef<HTMLAnchorElement>(null);
@@ -239,7 +313,7 @@ function BarraLateral() {
           <span
             aria-disabled="true"
             title={AVISO_BLOQUEADO}
-            className={`${CLASE_ITEM_NAV} w-full cursor-not-allowed font-medium text-cielo-ink/50`}
+            className={`${CLASE_ITEM_NAV} w-full cursor-not-allowed font-medium text-frame-ink/50`}
           >
             <IconoNav>{e.icono}</IconoNav>
             {e.etiqueta}
@@ -260,33 +334,40 @@ function BarraLateral() {
         >
           <IconoNav>{e.icono}</IconoNav>
           {e.etiqueta}
+          {e.href === "/entregas" && porRevisar > 0 ? (
+            <span className="ml-1 rounded-full bg-warn-soft px-[7px] text-xs font-normal text-warn lg:ml-auto">
+              {porRevisar}
+              <span className="sr-only"> por revisar</span>
+            </span>
+          ) : null}
         </Link>
       </li>
     );
   };
 
   return (
-    <aside className="sticky top-0 z-30 flex flex-wrap items-center gap-x-4 bg-brand-night lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-x-0 lg:self-start">
+    <aside className="sticky top-0 z-30 flex flex-wrap items-center gap-x-4 border-b border-line bg-page lg:row-span-2 lg:h-dvh lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-x-0 lg:gap-y-0.5 lg:self-start lg:border-b-0 lg:px-2.5 lg:pb-4 lg:pt-2.5">
       <Link
         href="/entregas"
-        className="order-1 flex h-14 shrink-0 items-center rounded-md px-4 sm:px-6 lg:mb-4 lg:h-20 lg:px-5"
+        className="order-1 flex h-12 shrink-0 items-center gap-2.5 rounded-lg px-4 font-semibold text-ink sm:px-6 lg:mb-3.5 lg:h-10 lg:px-1.5"
         aria-label="Panel de despachos, El Imperio"
       >
-        <Logo tamano="compacto" animado={animarLogo} />
+        <Logo tamano="marca" animado={animarLogo} />
+        El Imperio
       </Link>
 
       <nav
         aria-label="Principal"
-        className="order-3 flex w-full overflow-x-auto border-t border-white/10 px-1 [scrollbar-color:var(--color-cielo-hover)_transparent] [scrollbar-width:thin] sm:px-3 lg:order-2 lg:flex-col lg:gap-1 lg:overflow-x-visible lg:overflow-y-auto lg:border-t-0 lg:px-2 lg:pb-4"
+        className="order-3 flex w-full overflow-x-auto border-t border-line px-1 [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] sm:px-3 lg:order-2 lg:flex-col lg:gap-0.5 lg:overflow-x-visible lg:overflow-y-auto lg:border-t-0 lg:px-0"
       >
         {GRUPOS_NAV.map((g, i) => (
           <div
             key={g.id}
             role="group"
             aria-label={g.etiqueta}
-            className={`flex shrink-0 lg:flex-col ${i > 0 ? SEPARADOR_GRUPO_MOVIL : ""} ${i > 0 ? "lg:mt-3" : ""}`}
+            className={`flex shrink-0 lg:flex-col ${i > 0 ? SEPARADOR_GRUPO_MOVIL : ""}`}
           >
-            <p aria-hidden className="hidden px-3 pb-1 text-xs text-cielo-ink/70 lg:block">
+            <p aria-hidden className="hidden px-2.5 pb-1 pt-3.5 text-xs text-muted lg:block">
               {g.etiqueta}
             </p>
             <ul className="flex lg:flex-col lg:gap-0.5">
@@ -296,46 +377,32 @@ function BarraLateral() {
         ))}
       </nav>
 
-      <div className="order-2 ml-auto flex shrink-0 items-center px-4 sm:px-6 lg:order-3 lg:ml-0 lg:mt-auto lg:block lg:border-t lg:border-white/10 lg:p-2">
+      <div className="order-2 ml-auto flex shrink-0 items-center px-4 sm:px-6 lg:order-3 lg:ml-0 lg:mt-auto lg:block lg:p-0">
         <div className="relative">
           <button
             onClick={() => setMenuAbierto((a) => !a)}
             aria-haspopup="menu"
             aria-expanded={menuAbierto}
             aria-label="Menú de usuario"
-            className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-full py-1 pl-1 pr-2 text-left transition-colors duration-150 hover:bg-white/10 lg:rounded-md"
+            className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-full p-1 text-left transition-colors duration-150 hover:bg-frame-active/60 lg:rounded-lg lg:p-2"
           >
             <span
               aria-hidden
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-oro text-sm font-bold text-brand-ink"
+              className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-oro text-xs font-semibold text-brand-ink"
             >
               {iniciales(usuario.nombre)}
             </span>
-            <span className="hidden min-w-0 flex-col sm:flex lg:flex-1">
-              <span className="max-w-40 truncate text-sm font-medium text-white lg:max-w-none">{usuario.nombre}</span>
-              <span className="hidden text-xs text-cielo-ink lg:block">{ETIQUETA_ROL[usuario.rol]}</span>
+            <span className="hidden min-w-0 flex-1 flex-col lg:flex">
+              <span className="truncate text-sm font-medium text-ink">{usuario.nombre}</span>
+              <span className="truncate text-[13px] leading-tight text-muted">{ETIQUETA_ROL[usuario.rol]}</span>
             </span>
-            <svg
-              aria-hidden
-              viewBox="0 0 24 24"
-              className={`h-4 w-4 shrink-0 text-cielo-ink transition-transform duration-150 ${
-                menuAbierto ? "rotate-180 lg:rotate-0" : "lg:rotate-180"
-              }`}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="m6 9 6 6 6-6" />
-            </svg>
           </button>
           {menuAbierto ? (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setMenuAbierto(false)} />
               <div
                 role="menu"
-                className="absolute right-0 top-full z-50 mt-1 flex w-60 flex-col rounded-lg border border-line bg-surface py-1 shadow-md shadow-brand-night/10 lg:bottom-full lg:left-0 lg:right-auto lg:top-auto lg:mb-2 lg:mt-0"
+                className="absolute right-0 top-full z-50 mt-1 flex w-60 flex-col rounded-lg border border-line bg-surface py-1 lg:bottom-full lg:left-0 lg:right-auto lg:top-auto lg:mb-2 lg:mt-0"
               >
                 <div className="flex flex-col gap-1.5 border-b border-line px-3 pb-2.5 pt-2">
                   <p className="truncate text-sm font-semibold text-ink">

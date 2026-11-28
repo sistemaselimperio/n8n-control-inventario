@@ -41,7 +41,6 @@ import {
   claseBoton,
   EncabezadoPagina,
   Icono,
-  Panel,
   Pildora,
 } from "@/components/ui";
 import {
@@ -62,7 +61,7 @@ import { Folio } from "@/components/entregas/Folio";
 import { IconoModificadaAdmin } from "@/components/entregas/IconoModificadaAdmin";
 import { IndicadorEnVivo } from "@/components/entregas/IndicadorEnVivo";
 import { ModalDetalleEntrega } from "@/components/entregas/ModalDetalleEntrega";
-import { ResumenHoy } from "@/components/entregas/ResumenHoy";
+import { PorSedeHoy, ResumenHoy } from "@/components/entregas/ResumenHoy";
 
 const FILTROS_ESTADO: readonly FiltroEstado[] = ["todas", "revision", "pendiente", "procesada"];
 const FILTROS_FLUJO: readonly FiltroFlujo[] = ["todos", "despachos", "remisiones"];
@@ -113,6 +112,18 @@ function EntregasContenido() {
   const [modoFecha, setModoFecha] = useState<ModoFecha>("todas");
   const [limiteTabla, setLimiteTabla] = useState(150);
   const [busqueda, setBusqueda] = useState("");
+  // La barra superior global manda aqui con ?buscar=texto: se vuelca en el
+  // buscador existente. Se compara durante el render (y no en un efecto) para
+  // reaccionar tambien cuando la pagina ya estaba abierta.
+  const buscarUrl = searchParams.get("buscar");
+  const [buscarAplicado, setBuscarAplicado] = useState<string | null>(null);
+  if (buscarUrl !== buscarAplicado) {
+    setBuscarAplicado(buscarUrl);
+    if (buscarUrl) {
+      setBusqueda(buscarUrl);
+      setLimiteTabla(150);
+    }
+  }
 
   // Reset del limite al cambiar cualquiera de los filtros -- se hace en los
   // propios manejadores y no en un useEffect, para no disparar un setState
@@ -257,11 +268,21 @@ function EntregasContenido() {
   );
   const hallazgo = (() => {
     if (porRevisar.length > 0) {
-      const masAntigua = porRevisar[0].capturado_at;
-      const hora = masAntigua
-        ? new Date(masAntigua).toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", hour12: false })
+      const masAntigua = porRevisar[0];
+      const hora = masAntigua.capturado_at
+        ? new Date(masAntigua.capturado_at).toLocaleTimeString("es-CO", {
+            hour: "numeric",
+            minute: "2-digit",
+            hour12: false,
+          })
         : null;
-      return `${porRevisar.length} por revisar${hora ? ` · la más antigua de las ${hora}` : ""}`;
+      const sede = nombreSedeCorto(masAntigua.sede_origen_nombre) ?? masAntigua.sede_origen_id;
+      return (
+        <>
+          <b className="font-semibold text-warn">{porRevisar.length} por revisar</b>
+          {hora ? ` · la más antigua de las ${hora} (${sede})` : ""}
+        </>
+      );
     }
     if (sinTerminar > 0) return `${sinTerminar} ${sinTerminar === 1 ? "entrega sin terminar" : "entregas sin terminar"}`;
     return "Todo al día";
@@ -309,13 +330,17 @@ function EntregasContenido() {
   };
 
   return (
-    <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+    <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6">
       <EncabezadoPagina
         titulo="Entregas"
-        descripcion={hallazgo}
+        descripcion={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>{hallazgo}</span>
+            <IndicadorEnVivo enVivo={enVivo} />
+          </span>
+        }
         acciones={
           <>
-            <IndicadorEnVivo enVivo={enVivo} />
             <button
               type="button"
               onClick={() => descargar("xlsx")}
@@ -323,7 +348,7 @@ function EntregasContenido() {
               className={claseBoton("secundario", "disabled:cursor-wait")}
             >
               <Icono nombre="descarga" className="mr-1.5 inline h-4 w-4 align-text-bottom" />
-              {descargando === "xlsx" ? "Descargando…" : "Reporte mensual (Excel)"}
+              {descargando === "xlsx" ? "Descargando…" : "Reporte mensual"}
             </button>
             <button
               type="button"
@@ -331,8 +356,13 @@ function EntregasContenido() {
               disabled={descargando !== null}
               className={claseBoton("secundario", "disabled:cursor-wait")}
             >
-              {descargando === "csv" ? "Descargando…" : "Descargar CSV (Excel)"}
+              {descargando === "csv" ? "Descargando…" : "Descargar CSV"}
             </button>
+            {porRevisar.length > 0 ? (
+              <button type="button" onClick={verTodasPorRevisar} className={claseBoton("primario")}>
+                Revisar pendientes
+              </button>
+            ) : null}
           </>
         }
       />
@@ -343,84 +373,95 @@ function EntregasContenido() {
         </div>
       ) : null}
 
-      {/* Tablero del dia: cada tarjeta con filtro fija estado/flujo aqui mismo. */}
-      <section className="flex flex-col gap-3">
-        <h2 className="text-base font-semibold text-ink">Hoy</h2>
-        <ResumenHoy
-          entregas={entregasResumen}
-          logs={logs}
-          puedeEditar={puedeEditar}
-          filtroEstado={filtroEstado}
-          filtroFlujo={filtroFlujo}
-          onEstado={setFiltroEstado}
-          onFlujo={setFiltroFlujo}
-        />
-      </section>
+      {/* Tablero del dia: cada cifra con filtro fija estado/flujo aqui mismo. */}
+      <ResumenHoy
+        entregas={entregasResumen}
+        logs={logs}
+        puedeEditar={puedeEditar}
+        filtroEstado={filtroEstado}
+        filtroFlujo={filtroFlujo}
+        onEstado={setFiltroEstado}
+        onFlujo={setFiltroFlujo}
+      />
 
-      {porRevisar.length > 0 ? (
-        <Panel
-          titulo="Por revisar"
-          conteo={String(porRevisar.length)}
-          conRelleno={false}
-          acciones={
-            porRevisar.length > 5 ? (
-              <button type="button" onClick={verTodasPorRevisar} className={claseBoton("secundario")}>
+      {/* Dos tarjetas lado a lado (en columna en el celular) que comparten el
+          borde inferior; el contenido de cada una queda arriba. */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section
+          aria-labelledby="por-revisar-titulo"
+          className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface"
+        >
+          <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+            <h2 id="por-revisar-titulo" className="text-base font-semibold text-ink">
+              Por revisar
+              {porRevisar.length > 0 ? (
+                <span className="ml-1.5 font-normal tabular-nums text-muted">{porRevisar.length}</span>
+              ) : null}
+            </h2>
+            {porRevisar.length > 5 ? (
+              <button
+                type="button"
+                onClick={verTodasPorRevisar}
+                className="min-h-11 cursor-pointer px-1 text-[13px] text-muted hover:text-ink"
+              >
                 Ver todas
               </button>
-            ) : null
-          }
-        >
-          <ul className="divide-y divide-line">
-            {porRevisar.slice(0, 5).map((e) => (
-              // Fila de dos lineas: folio arriba, sede y hora debajo en gris; la
-              // accion queda siempre a la derecha (tambien en el celular).
-              <li key={e.id} className="flex items-center gap-4 px-4 py-2.5 sm:px-5">
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <Folio tipo={e.tipo} numero={e.indicativo_numero} />
-                  <span className="truncate text-sm text-muted">
-                    {nombreSedeCorto(e.sede_origen_nombre) ?? e.sede_origen_id}
-                    {" · "}
-                    <span className="tabular-nums">
-                  {e.capturado_at
-                    ? new Date(e.capturado_at).toLocaleString("es-CO", {
-                        day: "numeric",
-                        month: "short",
-                        hour: "numeric",
-                        minute: "2-digit",
-                        hour12: false,
-                      })
-                    : "—"}
+            ) : null}
+          </header>
+          {porRevisar.length === 0 ? (
+            <p className="px-5 py-3 text-[13px] text-muted">Nada por revisar</p>
+          ) : (
+            <ul>
+              {porRevisar.slice(0, 5).map((e) => (
+                // Fila de dos lineas: folio arriba, sede y hora debajo en gris; la
+                // accion queda siempre a la derecha (tambien en el celular).
+                <li key={e.id} className="flex items-center gap-4 border-b border-line px-5 py-2.5 last:border-b-0">
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <Folio tipo={e.tipo} numero={e.indicativo_numero} />
+                    <span className="truncate text-[13px] text-muted">
+                      {nombreSedeCorto(e.sede_origen_nombre) ?? e.sede_origen_id}
+                      {" · "}
+                      <span className="tabular-nums">
+                        {e.capturado_at
+                          ? new Date(e.capturado_at).toLocaleTimeString("es-CO", {
+                              hour: "numeric",
+                              minute: "2-digit",
+                              hour12: false,
+                            })
+                          : "—"}
+                      </span>
                     </span>
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => revisar(e)}
-                  aria-label={`Revisar ${e.tipo} ${e.indicativo_numero}`}
-                  className={claseBoton("secundario", "shrink-0")}
-                >
-                  Revisar
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => revisar(e)}
+                    aria-label={`Revisar ${e.tipo} ${e.indicativo_numero}`}
+                    className="min-h-11 shrink-0 cursor-pointer px-1 font-semibold text-ok-fg hover:underline"
+                  >
+                    Revisar
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <PorSedeHoy entregas={entregasResumen} logs={logs} />
+      </div>
 
       {/* Historial: titulo con total, estado como pestañas con conteo, una
           barra compacta (buscador + filtros "Etiqueta: valor") y la tabla. */}
-      <section id="historial" aria-labelledby="historial-titulo" className="scroll-mt-20 rounded-lg border border-line bg-surface">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-3 sm:px-5">
+      <section id="historial" aria-labelledby="historial-titulo" className="scroll-mt-20 rounded-xl border border-line bg-surface">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-3.5 sm:px-5">
           <h2 id="historial-titulo" className="text-base font-semibold text-ink">
             Historial
           </h2>
-          <p className="text-sm tabular-nums text-muted" aria-live="polite">
+          <p className="text-[13px] tabular-nums text-muted" aria-live="polite">
             {entregasFiltradas?.length ?? 0} {entregasFiltradas?.length === 1 ? "entrega" : "entregas"}
             {entregasTablaCargando ? <span className="ml-2 text-subtle">actualizando…</span> : null}
           </p>
         </div>
 
-        <div className="mt-1">
+        <div>
           <PestanasConteo
             etiqueta="Estado"
             valor={filtroEstado}
@@ -555,8 +596,17 @@ function EntregasContenido() {
                           {estadoVisual(e).etiqueta}
                         </Pildora>
                       </td>
-                      <td className="px-4 py-2 text-muted">
-                        {e.capturado_at ? new Date(e.capturado_at).toLocaleString() : "—"}
+                      <td className="whitespace-nowrap px-4 py-2 tabular-nums text-muted">
+                        {/* Formato corto (28 nov, 16:00) para que la fecha no parta la fila en dos. */}
+                        {e.capturado_at
+                          ? new Date(e.capturado_at).toLocaleString("es-CO", {
+                              day: "numeric",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              hour12: false,
+                            })
+                          : "—"}
                       </td>
                       <td className="whitespace-nowrap px-4 py-2">
                         {/* Un solo boton, no un link de texto por foto -- abre

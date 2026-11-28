@@ -6,9 +6,9 @@ import { SesionProvider } from "@/lib/SesionProvider";
 import { leerSesion } from "@/lib/sesion";
 import { SESION_PRUEBA, iniciarSesionDePrueba, mockLocation } from "@/test/utils";
 
-const nav = vi.hoisted(() => ({ replace: vi.fn(), pathname: "/entregas" }));
+const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), pathname: "/entregas" }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: nav.replace }),
+  useRouter: () => ({ replace: nav.replace, push: nav.push }),
   usePathname: () => nav.pathname,
 }));
 const api = vi.hoisted(() => ({ fetchYo: vi.fn(), cambiarPassword: vi.fn(), loginDashboard: vi.fn() }));
@@ -33,6 +33,7 @@ const usuarioDe = (rol: "admin" | "supervisor" | "consulta", area?: "todo" | "bo
 
 beforeEach(() => {
   nav.replace.mockReset();
+  nav.push.mockReset();
   nav.pathname = "/entregas";
   // La validacion contra el backend queda pendiente: estas pruebas miran el
   // guard y la barra con la sesion tal como se guardo.
@@ -214,5 +215,29 @@ describe("cambiar contraseña", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
     expect(await screen.findByText("La contraseña actual no coincide")).toBeInTheDocument();
     expect(screen.getByLabelText("Contraseña actual")).toBeInTheDocument();
+  });
+});
+
+describe("buscador global", () => {
+  it("Enter lleva a /entregas?buscar= con el texto", async () => {
+    const push = nav.push;
+    iniciarSesionDePrueba();
+    montar();
+    await userEvent.type(screen.getByRole("textbox", { name: /Buscar documento/ }), "FEI 10254{Enter}");
+    expect(push).toHaveBeenCalledWith("/entregas?buscar=FEI%2010254");
+  });
+
+  it("Ctrl+K enfoca el buscador", async () => {
+    iniciarSesionDePrueba();
+    montar();
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(screen.getByRole("textbox", { name: /Buscar documento/ })).toHaveFocus();
+  });
+
+  it("no aparece para quien no puede abrir /entregas", () => {
+    nav.pathname = "/traslados";
+    iniciarSesionDePrueba({ usuario: usuarioDe("consulta", "traslados") });
+    montar();
+    expect(screen.queryByRole("textbox", { name: /Buscar documento/ })).toBeNull();
   });
 });
