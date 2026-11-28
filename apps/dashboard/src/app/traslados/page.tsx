@@ -3,12 +3,14 @@
 // Traslados entre puntos. La encargada (y el admin) suben los PDF, revisan los
 // borradores y los envian a los puntos; cada punto confirma la recepcion con
 // firma o devuelve el comprobante con un motivo. Una lista unica de
-// comprobantes con filtros, en tabla (escritorio) o tarjetas (celular). Los
+// comprobantes con filtro por estado (tarjetas con conteo), busqueda y filtros
+// en una barra compacta, en tabla (escritorio) o tarjetas (celular); arriba, lo
+// que necesita atencion (borradores y devueltos). Los
 // permisos por perfil viven en lib/traslados.ts; el backend los vuelve a
 // verificar. Los datos se revalidan por Supabase Realtime y, de respaldo, por
 // el polling de SWR.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import {
   fetchComprobantes,
@@ -21,23 +23,22 @@ import {
 import { useSesion } from "@/lib/SesionProvider";
 import { CLAVE_TRASLADOS, perfilTraslados, revalidarTraslados } from "@/lib/traslados";
 import { useTrasladosEnVivo } from "@/lib/useTrasladosEnVivo";
-import { BuscadorBarra } from "@/components/filtros";
+import { BuscadorBarra, PestanasConteo } from "@/components/filtros";
 import { IndicadorEnVivo } from "@/components/entregas/IndicadorEnVivo";
 import {
-  CampoFiltro,
   CLASE_CAMPO,
   claseBoton,
   EncabezadoPagina,
   ErrorConReintento,
   EstadoVacio,
   Panel,
-  Pildora,
+  Segmentado,
   SkeletonLinea,
-  TarjetaFiltros,
 } from "@/components/ui";
 import { etiquetaPuntoOpcion } from "@/lib/traslados";
-import { SeccionBorradores } from "@/components/traslados/SeccionBorradores";
-import { SeccionDevueltos } from "@/components/traslados/SeccionDevueltos";
+import { ResumenAtencion } from "@/components/traslados/ResumenAtencion";
+import { SeccionBorradores, useBorradores } from "@/components/traslados/SeccionBorradores";
+import { SeccionDevueltos, useDevueltos } from "@/components/traslados/SeccionDevueltos";
 import { SubidaPdfs } from "@/components/traslados/SubidaPdfs";
 import { TablaComprobantes } from "@/components/traslados/TablaComprobantes";
 import { ModalConfirmarComprobante } from "@/components/traslados/ModalConfirmarComprobante";
@@ -68,12 +69,12 @@ function useDebounce<T>(valor: T, ms: number): T {
   return v;
 }
 
-const DESCRIPCION: Record<string, string> = {
-  admin: "Sube los PDF, revisa los borradores, envíalos a los puntos y sigue la confirmación de cada comprobante.",
-  encargada: "Sube los PDF, revisa los borradores, envíalos a los puntos y sigue la confirmación de cada comprobante.",
-  punto: "Confirma con tu firma los comprobantes que llegan a tu punto, o devuélvelos con el motivo.",
-  lectura: "Consulta de comprobantes de traslados.",
-};
+const ESTADOS: { valor: EstadoComprobante | "todos"; texto: string }[] = [
+  { valor: "todos", texto: "Todos" },
+  { valor: "pendiente", texto: "Pendientes" },
+  { valor: "confirmado", texto: "Confirmados" },
+  { valor: "devuelto", texto: "Devueltos" },
+];
 
 export default function TrasladosPage() {
   const { usuario } = useSesion();
@@ -87,6 +88,8 @@ export default function TrasladosPage() {
   const [tipo, setTipo] = useState<TipoComprobante | "">("");
   const [limite, setLimite] = useState(TANDA);
   const [modal, setModal] = useState<Modal | null>(null);
+  // Entrada de archivos de SubidaPdfs: el boton "Subir PDF" del encabezado la abre.
+  const entradaPdfRef = useRef<HTMLInputElement>(null);
 
   const verFiltroPunto = perfil.acceso && !perfil.puntoId;
   const { data: puntos } = useSWR(
@@ -106,10 +109,32 @@ export default function TrasladosPage() {
     () => fetchComprobantes(filtros),
     { refreshInterval, keepPreviousData: true },
   );
+  // Pendientes de confirmar (sin filtros): cifra del encabezado.
   const { data: pendientes } = useSWR(
-    perfil.tipo === "punto" ? [CLAVE_TRASLADOS, "pendientes"] : null,
+    perfil.acceso ? [CLAVE_TRASLADOS, "pendientes"] : null,
     () => fetchComprobantes({ estado: "pendiente", limit: 1 }),
     { refreshInterval },
+  );
+  const { data: borradores } = useBorradores(refreshInterval, perfil.acceso && perfil.gestiona);
+  const { data: devueltos } = useDevueltos(refreshInterval, perfil.acceso && perfil.gestiona);
+  // Conteo de cada estado con el resto de filtros aplicados: peticiones de un
+  // solo elemento (limit: 1), solo para leer el total. Cuelgan de CLAVE_TRASLADOS,
+  // asi revalidarTraslados() las refresca junto con la lista.
+  const filtrosSinEstado = { punto_id: puntoId || undefined, tipo: tipo || undefined, q: q || undefined };
+  const { data: conteos } = useSWR(
+    perfil.acceso ? [CLAVE_TRASLADOS, "conteos", filtrosSinEstado] : null,
+    async () => {
+      const totales = await Promise.all(
+        ESTADOS.map((e) =>
+          fetchComprobantes({ ...filtrosSinEstado, estado: e.valor === "todos" ? undefined : e.valor, limit: 1 }),
+        ),
+      );
+      return Object.fromEntries(ESTADOS.map((e, i) => [e.valor, totales[i].total])) as Record<
+        EstadoComprobante | "todos",
+        number
+      >;
+    },
+    { refreshInterval, keepPreviousData: true },
   );
 
   if (!perfil.acceso) {
@@ -140,54 +165,74 @@ export default function TrasladosPage() {
     url && setModal({ tipo: "visor", titulo, url, formato: "pdf" });
 
   return (
-    <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+    <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 py-6 sm:px-6">
       <EncabezadoPagina
         titulo="Traslados"
-        descripcion={DESCRIPCION[perfil.tipo === "ninguno" ? "lectura" : perfil.tipo]}
-        acciones={
-          <>
-            {perfil.tipo === "punto" && pendientes ? (
-              <Pildora tono={pendientes.total > 0 ? "warn" : "ok"} className="px-3 py-1">
-                {pendientes.total} {pendientes.total === 1 ? "pendiente" : "pendientes"} por confirmar
-              </Pildora>
-            ) : null}
+        descripcion={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              <ResumenAtencion
+                perfil={perfil}
+                borradores={borradores?.total}
+                devueltos={devueltos?.total}
+                pendientes={pendientes?.total}
+              />
+            </span>
             <IndicadorEnVivo enVivo={enVivo} />
-          </>
+          </span>
+        }
+        acciones={
+          perfil.gestiona ? (
+            <button type="button" onClick={() => entradaPdfRef.current?.click()} className={claseBoton("primario")}>
+              Subir PDF
+            </button>
+          ) : null
         }
       />
 
       {perfil.gestiona ? (
         <>
-          <SubidaPdfs />
-          <SeccionBorradores
-            refreshInterval={refreshInterval}
-            onEditar={(t) => setModal({ tipo: "editar", traslado: t })}
-            onEliminar={(t) => setModal({ tipo: "eliminar", trasladoId: t.id, numero: t.numero ?? t.archivo_nombre ?? "sin número" })}
-            onVerPdf={(t) => verPdf(t.archivo_nombre ?? "Traslado", t.pdf_url)}
-          />
-          <SeccionDevueltos perfil={perfil} refreshInterval={refreshInterval} {...manejadores} />
+          <SubidaPdfs entradaRef={entradaPdfRef} />
+          {/* Lo que necesita atencion: dos tarjetas lado a lado (en columna en el
+              celular) que comparten el borde inferior. */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <SeccionBorradores
+              refreshInterval={refreshInterval}
+              onEditar={(t) => setModal({ tipo: "editar", traslado: t })}
+              onEliminar={(t) => setModal({ tipo: "eliminar", trasladoId: t.id, numero: t.numero ?? t.archivo_nombre ?? "sin número" })}
+              onVerPdf={(t) => verPdf(t.archivo_nombre ?? "Traslado", t.pdf_url)}
+            />
+            <SeccionDevueltos perfil={perfil} refreshInterval={refreshInterval} {...manejadores} />
+          </div>
         </>
       ) : null}
 
-      <TarjetaFiltros
-        etiqueta="Filtros de comprobantes"
-        resumen={data ? `${data.total} comprobante${data.total === 1 ? "" : "s"}` : undefined}
-      >
-        <BuscadorBarra
-          id="traslados-buscar"
-          etiqueta="Buscar por número o archivo"
-          valor={busqueda}
+      <Panel conRelleno={false} titulo="Comprobantes" conteo={data ? String(data.total) : undefined}>
+        <PestanasConteo
+          etiqueta="Estado"
+          valor={estado || "todos"}
           onCambio={(v) => {
-            setBusqueda(v);
+            setEstado(v === "todos" ? "" : v);
             setLimite(TANDA);
           }}
-          placeholder="Buscar por número o archivo"
-          claseCampo={CLASE_CAMPO}
+          sinConteo={!conteos}
+          opciones={ESTADOS.map((e) => ({ valor: e.valor, texto: e.texto, conteo: conteos?.[e.valor] }))}
         />
-        {verFiltroPunto ? (
-          <CampoFiltro id="traslados-punto" etiqueta="Punto">
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 pb-3.5 sm:px-5">
+          <BuscadorBarra
+            id="traslados-buscar"
+            etiqueta="Buscar por número o archivo"
+            valor={busqueda}
+            onCambio={(v) => {
+              setBusqueda(v);
+              setLimite(TANDA);
+            }}
+            placeholder="Buscar por número o archivo"
+            claseCampo={CLASE_CAMPO}
+          />
+          {verFiltroPunto ? (
             <select
-              id="traslados-punto"
+              aria-label="Punto"
               value={puntoId}
               onChange={(e) => {
                 setPuntoId(e.target.value);
@@ -202,57 +247,37 @@ export default function TrasladosPage() {
                 </option>
               ))}
             </select>
-          </CampoFiltro>
-        ) : null}
-        <CampoFiltro id="traslados-estado" etiqueta="Estado">
-          <select
-            id="traslados-estado"
-            value={estado}
-            onChange={(e) => {
-              setEstado(e.target.value as EstadoComprobante | "");
+          ) : null}
+          <Segmentado
+            etiqueta="Movimiento"
+            valor={tipo || "todos"}
+            onCambiar={(v) => {
+              setTipo(v === "todos" ? "" : v);
               setLimite(TANDA);
             }}
-            className={CLASE_CAMPO}
-          >
-            <option value="">Todos</option>
-            <option value="pendiente">Pendiente</option>
-            <option value="confirmado">Confirmado</option>
-            <option value="devuelto">Devuelto</option>
-          </select>
-        </CampoFiltro>
-        <CampoFiltro id="traslados-tipo" etiqueta="Movimiento">
-          <select
-            id="traslados-tipo"
-            value={tipo}
-            onChange={(e) => {
-              setTipo(e.target.value as TipoComprobante | "");
-              setLimite(TANDA);
-            }}
-            className={CLASE_CAMPO}
-          >
-            <option value="">Todos</option>
-            <option value="salida">Salida</option>
-            <option value="ingreso">Ingreso</option>
-          </select>
-        </CampoFiltro>
-        {hayFiltros ? (
-          <button
-            type="button"
-            onClick={() => {
-              setBusqueda("");
-              setPuntoId("");
-              setEstado("");
-              setTipo("");
-              setLimite(TANDA);
-            }}
-            className={claseBoton("fantasma")}
-          >
-            Limpiar filtros
-          </button>
-        ) : null}
-      </TarjetaFiltros>
+            opciones={[
+              { valor: "todos" as const, etiqueta: "Todos" },
+              { valor: "salida" as const, etiqueta: "Salida" },
+              { valor: "ingreso" as const, etiqueta: "Ingreso" },
+            ]}
+          />
+          {hayFiltros ? (
+            <button
+              type="button"
+              onClick={() => {
+                setBusqueda("");
+                setPuntoId("");
+                setEstado("");
+                setTipo("");
+                setLimite(TANDA);
+              }}
+              className={claseBoton("fantasma")}
+            >
+              Limpiar filtros
+            </button>
+          ) : null}
+        </div>
 
-      <Panel conRelleno={false} titulo="Comprobantes" conteo={data ? String(data.total) : undefined}>
         {error ? (
           <div className="p-4 sm:p-5">
             <ErrorConReintento mensaje={error.message} onReintentar={() => mutate()} />

@@ -1,21 +1,31 @@
 "use client";
 
 // Borradores (admin y encargada): traslados leidos del PDF que aun no se
-// envian. Cada tarjeta muestra lo leido y sus advertencias; desde ahi se edita,
-// se envia a los puntos (si el backend rechaza con 422 se muestran sus
-// advertencias dentro de la tarjeta) o se elimina.
+// envian. Cada fila muestra lo leido en dos lineas (numero y archivo; origen →
+// destino y fecha) y sus advertencias en una linea ambar; desde ahi se envia a
+// los puntos (si el backend rechaza con 422 se muestran sus advertencias dentro
+// de la fila), se edita o, desde el menu "⋯", se elimina.
 
 import { useState } from "react";
 import useSWR from "swr";
 import { toast } from "sonner";
 import { enviarTraslado, ErrorTraslado, fetchTraslados, type Traslado } from "@/lib/api";
 import { CLAVE_TRASLADOS, nombrePunto, revalidarTraslados } from "@/lib/traslados";
-import { Boton, ErrorConReintento, Panel, SkeletonLinea } from "@/components/ui";
-import { Dato } from "./ModalBase";
+import { claseBoton, ErrorConReintento, Panel, SkeletonLinea } from "@/components/ui";
+import { BTN_PRINCIPAL } from "./compartido";
+import { MenuAcciones } from "./MenuAcciones";
 
 interface ErrorEnvio {
   mensaje: string;
   advertencias: string[];
+}
+
+// Borradores por enviar. Se comparte con la pagina (que muestra el conteo en
+// el encabezado): misma clave SWR, una sola peticion.
+export function useBorradores(refreshInterval: number, activo = true) {
+  return useSWR(activo ? [CLAVE_TRASLADOS, "borradores"] : null, () => fetchTraslados({ estado: "borrador", limit: 100 }), {
+    refreshInterval,
+  });
 }
 
 export function SeccionBorradores({
@@ -29,11 +39,7 @@ export function SeccionBorradores({
   onEliminar: (t: Traslado) => void;
   onVerPdf: (t: Traslado) => void;
 }) {
-  const { data, error, isLoading, mutate } = useSWR(
-    [CLAVE_TRASLADOS, "borradores"],
-    () => fetchTraslados({ estado: "borrador", limit: 100 }),
-    { refreshInterval },
-  );
+  const { data, error, isLoading, mutate } = useBorradores(refreshInterval);
   const [enviando, setEnviando] = useState<string | null>(null);
   const [errores, setErrores] = useState<Record<string, ErrorEnvio>>({});
   const items = data?.items ?? [];
@@ -64,69 +70,80 @@ export function SeccionBorradores({
   };
 
   return (
-    <Panel
-      titulo="Borradores"
-      subtitulo="Revisa lo que se leyó de cada PDF, corrígelo si hace falta y envíalo a los puntos."
-      conteo={data ? String(data.total) : undefined}
-    >
-      {error ? <ErrorConReintento mensaje={error.message} onReintentar={() => mutate()} /> : null}
-      {isLoading && !data ? <SkeletonLinea className="h-24" /> : null}
-      {data && items.length === 0 ? <p className="py-2 text-center text-sm text-muted">No hay borradores por revisar.</p> : null}
-      <div className="flex flex-col gap-3">
+    <Panel conRelleno={false} titulo="Borradores" conteo={data ? String(data.total) : undefined}>
+      {error ? (
+        <div className="p-4">
+          <ErrorConReintento mensaje={error.message} onReintentar={() => mutate()} />
+        </div>
+      ) : null}
+      {isLoading && !data ? <SkeletonLinea className="m-4 h-12" /> : null}
+      {data && items.length === 0 ? <p className="px-5 py-4 text-sm text-muted">No hay borradores por enviar.</p> : null}
+      <ul aria-label="Borradores">
         {items.map((t) => {
           const fallo = errores[t.id];
           const origen = t.origen_punto ? nombrePunto(t.origen_punto) : (t.origen_texto ?? "—");
           const destino = t.destino_punto ? nombrePunto(t.destino_punto) : (t.destino_texto ?? "—");
+          const numero = t.numero ?? "Sin número";
           return (
-            <article key={t.id} className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                {t.pdf_url ? (
-                  <button type="button" onClick={() => onVerPdf(t)} className="min-w-0 truncate text-left text-sm font-medium text-info hover:underline" title="Ver PDF">
-                    {t.archivo_nombre ?? "Ver PDF"}
-                  </button>
-                ) : (
-                  <span className="min-w-0 truncate text-sm font-medium text-ink">{t.archivo_nombre ?? "Sin archivo"}</span>
-                )}
+            <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2.5 last:border-b-0 sm:px-5">
+              <div className="min-w-0 flex-1 basis-56">
+                <p className="flex min-w-0 items-baseline gap-2">
+                  <span className={`cifra shrink-0 font-semibold ${t.numero ? "text-ink" : "text-muted"}`}>{numero}</span>
+                  {t.pdf_url ? (
+                    <button
+                      type="button"
+                      onClick={() => onVerPdf(t)}
+                      className="min-w-0 cursor-pointer truncate text-left text-[13px] text-info underline-offset-2 hover:underline"
+                      title="Ver PDF"
+                    >
+                      {t.archivo_nombre ?? "Ver PDF"}
+                    </button>
+                  ) : (
+                    <span className="min-w-0 truncate text-[13px] text-muted">{t.archivo_nombre ?? "Sin archivo"}</span>
+                  )}
+                </p>
+                <p className="truncate text-[13px] text-muted" title={t.concepto ?? undefined}>
+                  {origen} → {destino} · {t.fecha ?? "sin fecha"}
+                </p>
+                {t.advertencias.length > 0 ? (
+                  <ul aria-label="Advertencias" className="mt-0.5 flex flex-col gap-0.5">
+                    {t.advertencias.map((a) => (
+                      <li key={a} className="flex items-start gap-1.5 text-xs text-warn">
+                        <span aria-hidden className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warn-fill" />
+                        {a}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {fallo ? (
+                  <div role="alert" className="mt-1 flex flex-col gap-0.5 text-xs text-danger-fg">
+                    <p className="font-medium">{fallo.mensaje}</p>
+                    {fallo.advertencias.length > 0 ? (
+                      <ul className="list-disc pl-4">
+                        {fallo.advertencias.map((a) => (
+                          <li key={a}>{a}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <Dato etiqueta="Número">{t.numero ?? "—"}</Dato>
-                <Dato etiqueta="Fecha">{t.fecha ?? "—"}</Dato>
-                <Dato etiqueta="Origen">{origen}</Dato>
-                <Dato etiqueta="Destino">{destino}</Dato>
+              <div className="flex shrink-0 items-center gap-1">
+                <button type="button" className={BTN_PRINCIPAL} onClick={() => enviar(t)} disabled={enviando === t.id}>
+                  {enviando === t.id ? "Enviando…" : "Enviar"}
+                </button>
+                <button type="button" className={claseBoton("fantasma", "md:min-h-9 md:px-3")} onClick={() => onEditar(t)}>
+                  Editar
+                </button>
+                <MenuAcciones
+                  etiqueta={`Más acciones para ${numero}`}
+                  items={[{ etiqueta: "Eliminar", onSelect: () => onEliminar(t), peligro: true }]}
+                />
               </div>
-              {t.concepto ? <p className="text-sm text-muted">{t.concepto}</p> : null}
-              {t.advertencias.length > 0 ? (
-                <ul aria-label="Advertencias" className="flex flex-col gap-1 rounded-md border border-warn/40 bg-warn-fill/20 px-3 py-2 text-sm text-warn">
-                  {t.advertencias.map((a) => (
-                    <li key={a}>{a}</li>
-                  ))}
-                </ul>
-              ) : null}
-              {fallo ? (
-                <div role="alert" className="flex flex-col gap-1 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger-fg">
-                  <p className="font-medium">{fallo.mensaje}</p>
-                  {fallo.advertencias.length > 0 ? (
-                    <ul className="list-disc pl-5">
-                      {fallo.advertencias.map((a) => (
-                        <li key={a}>{a}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              ) : null}
-              <div className="flex flex-wrap justify-end gap-2">
-                <Boton variante="peligro" onClick={() => onEliminar(t)}>
-                  Eliminar
-                </Boton>
-                <Boton onClick={() => onEditar(t)}>Editar</Boton>
-                <Boton variante="primario" onClick={() => enviar(t)} disabled={enviando === t.id}>
-                  {enviando === t.id ? "Enviando…" : "Enviar a los puntos"}
-                </Boton>
-              </div>
-            </article>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </Panel>
   );
 }

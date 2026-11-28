@@ -133,6 +133,18 @@ const FORMATO_FECHA_HORA = new Intl.DateTimeFormat("es-CO", {
   timeZone: "America/Bogota",
 });
 
+// "28 nov, 16:00": fecha corta para las listas.
+const FORMATO_FECHA_CORTA = new Intl.DateTimeFormat("es-CO", {
+  day: "numeric",
+  month: "short",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: false,
+  timeZone: "America/Bogota",
+});
+
+export const fechaCorta = (iso: string | null | undefined) => (iso ? FORMATO_FECHA_CORTA.format(new Date(iso)) : "—");
+
 export const fechaHora = (iso: string | null | undefined) => (iso ? FORMATO_FECHA_HORA.format(new Date(iso)) : "—");
 
 export const nombrePunto = (p: { nombre: string | null; codigo: string | null } | null | undefined) =>

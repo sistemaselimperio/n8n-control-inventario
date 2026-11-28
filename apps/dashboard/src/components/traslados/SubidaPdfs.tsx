@@ -1,15 +1,18 @@
 "use client";
 
-// Carga de PDF de traslados: arrastrar y soltar o elegir varios archivos. Se
+// Carga de PDF de traslados: arrastrar y soltar o elegir varios archivos desde
+// una franja de una linea (no ocupa espacio fijo; al arrastrar se resalta y
+// toda la franja recibe el soltar). El boton "Subir PDF" del encabezado abre el
+// mismo selector mediante `entradaRef`. Se
 // sube un archivo por solicitud (asi hay progreso real y un fallo no tumba a
 // los demas); el backend acepta hasta 20 PDF de 5 MB por carga. Al terminar se
 // lista el resultado de cada archivo: creado, borrador, duplicado o error.
 
-import { useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent, type RefObject } from "react";
 import { toast } from "sonner";
 import { subirTraslados, type ResultadoSubida } from "@/lib/api";
 import { revalidarTraslados } from "@/lib/traslados";
-import { Panel, Pildora, type TonoPildora } from "@/components/ui";
+import { Pildora, type TonoPildora } from "@/components/ui";
 
 const MAX_ARCHIVOS = 20;
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -25,8 +28,16 @@ const ETIQUETA: Record<ResultadoSubida["resultado"], { texto: string; tono: Tono
 
 type Fila = Pick<ResultadoSubida, "archivo" | "resultado" | "detalle">;
 
-export function SubidaPdfs({ onTerminado }: { onTerminado?: () => void }) {
-  const entradaRef = useRef<HTMLInputElement>(null);
+export function SubidaPdfs({
+  onTerminado,
+  entradaRef: entradaExterna,
+}: {
+  onTerminado?: () => void;
+  // Permite que la pagina abra el selector de archivos desde otro boton.
+  entradaRef?: RefObject<HTMLInputElement | null>;
+}) {
+  const entradaPropia = useRef<HTMLInputElement>(null);
+  const entradaRef = entradaExterna ?? entradaPropia;
   const [arrastrando, setArrastrando] = useState(false);
   const [avisos, setAvisos] = useState<string[]>([]);
   const [progreso, setProgreso] = useState<{ hechos: number; total: number } | null>(null);
@@ -80,7 +91,7 @@ export function SubidaPdfs({ onTerminado }: { onTerminado?: () => void }) {
   };
 
   return (
-    <Panel titulo="Subir traslados" subtitulo="Arrastra los PDF de los comprobantes o elígelos desde tu equipo. Hasta 20 archivos de 5 MB por carga.">
+    <section aria-label="Subir traslados" className="flex flex-col">
       <div
         data-testid="zona-subida"
         onDragOver={(ev) => {
@@ -89,13 +100,25 @@ export function SubidaPdfs({ onTerminado }: { onTerminado?: () => void }) {
         }}
         onDragLeave={() => setArrastrando(false)}
         onDrop={alSoltar}
-        className={`flex flex-col items-center gap-3 rounded-lg border-2 border-dashed px-4 py-8 text-center transition-colors duration-150 ${
-          arrastrando ? "border-ok bg-ok/10" : "border-line-strong bg-surface-2"
+        className={`flex min-h-12 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border border-dashed px-4 py-2 text-sm transition-colors duration-150 ${
+          arrastrando ? "border-ok bg-ok-soft text-ink" : "border-line-strong bg-surface text-muted"
         }`}
       >
-        <p className="text-sm text-soft">Suelta aquí los PDF</p>
-        <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md bg-ok px-3.5 py-2 text-sm font-semibold text-ok-on transition-colors duration-150 hover:bg-ok-hover has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
-          Elegir PDF
+        <svg
+          aria-hidden
+          viewBox="0 0 24 24"
+          className="h-4 w-4 shrink-0"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.6}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
+        </svg>
+        <span>{arrastrando ? "Suelta aquí los PDF" : "Arrastra los PDF aquí o"}</span>
+        <label className="inline-flex min-h-11 cursor-pointer items-center font-medium text-ok-fg underline-offset-2 hover:underline has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:underline md:min-h-9">
+          elige archivos
           <input
             ref={entradaRef}
             type="file"
@@ -110,10 +133,11 @@ export function SubidaPdfs({ onTerminado }: { onTerminado?: () => void }) {
             }}
           />
         </label>
+        <span className="text-[13px]">hasta 20 archivos de 5 MB</span>
       </div>
 
       {progreso ? (
-        <div className="mt-4 flex flex-col gap-1.5">
+        <div className="mt-3 flex flex-col gap-1.5">
           <div
             role="progressbar"
             aria-label="Progreso de la carga"
@@ -134,7 +158,7 @@ export function SubidaPdfs({ onTerminado }: { onTerminado?: () => void }) {
       ) : null}
 
       {avisos.length > 0 ? (
-        <ul className="mt-4 flex flex-col gap-1 rounded-md border border-warn/40 bg-warn-fill/20 px-3 py-2 text-sm text-warn" aria-label="Avisos de la carga">
+        <ul className="mt-3 flex flex-col gap-1 rounded-md border border-warn/40 bg-warn-fill/20 px-3 py-2 text-sm text-warn" aria-label="Avisos de la carga">
           {avisos.map((a) => (
             <li key={a}>{a}</li>
           ))}
@@ -142,7 +166,7 @@ export function SubidaPdfs({ onTerminado }: { onTerminado?: () => void }) {
       ) : null}
 
       {filas.length > 0 ? (
-        <ul aria-label="Resultado de la carga" className="mt-4 flex flex-col divide-y divide-line rounded-md border border-line">
+        <ul aria-label="Resultado de la carga" className="mt-3 flex flex-col divide-y divide-line rounded-xl border border-line bg-surface">
           {filas.map((f, i) => (
             <li key={`${f.archivo}-${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
               <span className="min-w-0 flex-1 truncate text-sm text-ink" title={f.archivo}>
@@ -154,6 +178,6 @@ export function SubidaPdfs({ onTerminado }: { onTerminado?: () => void }) {
           ))}
         </ul>
       ) : null}
-    </Panel>
+    </section>
   );
 }

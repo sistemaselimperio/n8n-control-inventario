@@ -1,48 +1,19 @@
 "use client";
 
-// Tabla principal de comprobantes (escritorio) / tarjetas (celular).
+// Tabla principal de comprobantes (escritorio) / tarjetas (celular). Es el
+// mismo DOM: en celular cada fila se vuelve una tarjeta con la misma jerarquia
+// (numero y estado arriba, punto · movimiento · fecha en gris, responsable y la
+// accion principal con el menu "⋯").
 
 import type { Comprobante } from "@/lib/api";
-import {
-  etiquetaEstado,
-  etiquetaMovimiento,
-  TONO_ESTADO,
-  TONO_MOVIMIENTO,
-  type PerfilTraslados,
-} from "@/lib/traslados";
+import { etiquetaEstado, fechaCorta, TONO_ESTADO, type PerfilTraslados } from "@/lib/traslados";
 import { Pildora } from "@/components/ui";
-import {
-  BotonesComprobante,
-  BTN_INFO,
-  T_TABLA,
-  T_TBODY,
-  T_TD,
-  T_TD_ACCIONES,
-  T_THEAD,
-  T_TR,
-  type ManejadoresComprobante,
-} from "./compartido";
+import { armarAcciones, BTN_FILA, ENLACE_GRIS, type ManejadoresComprobante } from "./compartido";
+import { MenuAcciones } from "./MenuAcciones";
 
-const COLUMNAS = ["Punto", "Número", "Archivo", "Movimiento", "Estado", "Responsable", "Acciones"];
+const COLUMNAS = ["Número", "Punto", "Movimiento", "Estado", "Responsable", "Fecha", "Acciones"];
 
-export function PuntoCelda({ c }: { c: Comprobante }) {
-  return (
-    <span className="flex flex-col md:items-start max-md:items-end">
-      <span className="text-soft">{c.punto_nombre ?? "—"}</span>
-      {c.punto_codigo ? <span className="cifra text-xs text-muted">{c.punto_codigo}</span> : null}
-    </span>
-  );
-}
-
-export function ResponsableCelda({ c }: { c: Comprobante }) {
-  if (!c.responsable_nombre) return <span className="text-muted">—</span>;
-  return (
-    <span className="flex flex-col md:items-start max-md:items-end">
-      <span className="text-ink">{c.responsable_nombre}</span>
-      {c.responsable_cedula ? <span className="text-xs text-muted">C.C. {c.responsable_cedula}</span> : null}
-    </span>
-  );
-}
+const TD = "md:px-4 md:py-2.5 md:align-middle";
 
 export function TablaComprobantes({
   items,
@@ -57,60 +28,91 @@ export function TablaComprobantes({
   onVerFirma: (c: Comprobante) => void;
 } & ManejadoresComprobante) {
   return (
-    <table aria-label="Comprobantes" className={T_TABLA}>
-      <thead className={T_THEAD}>
+    <table aria-label="Comprobantes" className="w-full text-left text-sm max-md:block">
+      <thead className="border-b border-line text-xs text-muted max-md:hidden">
         <tr>
           {COLUMNAS.map((c) => (
-            <th key={c} className="px-4 py-3 font-medium">
+            <th key={c} className={`px-4 py-2.5 font-normal ${c === "Acciones" ? "text-right" : ""}`}>
               {c}
             </th>
           ))}
         </tr>
       </thead>
-      <tbody className={T_TBODY}>
-        {items.map((c) => (
-          <tr key={c.id} className={T_TR}>
-            <td data-etiqueta="Punto" className={T_TD}>
-              <PuntoCelda c={c} />
-            </td>
-            <td data-etiqueta="Número" className={`${T_TD} cifra whitespace-nowrap text-ink`}>
-              {c.numero}
-            </td>
-            <td data-etiqueta="Archivo" className={`${T_TD} max-w-[220px]`}>
-              {c.pdf_url ? (
-                <button
-                  type="button"
-                  onClick={() => onVerPdf(c)}
-                  className="max-w-full truncate text-left text-info underline-offset-2 hover:underline max-md:text-right"
-                  title="Ver PDF"
-                >
-                  {c.archivo_nombre ?? "Ver PDF"}
-                </button>
-              ) : (
-                <span className="text-muted">{c.archivo_nombre ?? "—"}</span>
-              )}
-            </td>
-            <td data-etiqueta="Movimiento" className={T_TD}>
-              <Pildora tono={TONO_MOVIMIENTO[c.tipo]}>{etiquetaMovimiento(c.tipo)}</Pildora>
-            </td>
-            <td data-etiqueta="Estado" className={T_TD}>
-              <Pildora tono={TONO_ESTADO[c.estado]}>{etiquetaEstado(c.estado)}</Pildora>
-            </td>
-            <td data-etiqueta="Responsable" className={T_TD}>
-              <span className="flex flex-col gap-1 md:items-start max-md:items-end">
-                <ResponsableCelda c={c} />
-                {c.estado === "confirmado" && c.firma_url ? (
-                  <button type="button" className={BTN_INFO} onClick={() => onVerFirma(c)}>
-                    Ver firma
-                  </button>
-                ) : null}
-              </span>
-            </td>
-            <td className={T_TD_ACCIONES}>
-              <BotonesComprobante perfil={perfil} comprobante={c} {...manejadores} />
-            </td>
-          </tr>
-        ))}
+      <tbody className="md:divide-y md:divide-line max-md:flex max-md:flex-col max-md:gap-3 max-md:p-3">
+        {items.map((c) => {
+          const { principal, menu } = armarAcciones(perfil, c, manejadores);
+          const movimiento = c.tipo === "salida" ? { flecha: "↑", texto: "Salida" } : { flecha: "↓", texto: "Ingreso" };
+          return (
+            <tr
+              key={c.id}
+              className="max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-y-1.5 max-md:rounded-xl max-md:border max-md:border-line max-md:bg-surface max-md:p-3"
+            >
+              <td className={`${TD} max-md:order-1 max-md:basis-[calc(100%-7rem)]`}>
+                <span className="flex flex-col">
+                  <span className="cifra font-semibold text-ink">{c.numero}</span>
+                  {c.pdf_url ? (
+                    <button
+                      type="button"
+                      onClick={() => onVerPdf(c)}
+                      aria-label={`Ver PDF de ${c.numero}`}
+                      className={`${ENLACE_GRIS} w-fit text-left`}
+                    >
+                      PDF
+                    </button>
+                  ) : null}
+                </span>
+              </td>
+              <td className={`${TD} max-md:order-3 max-md:text-[13px] max-md:text-muted`}>
+                <span className="flex flex-col">
+                  <span className="text-ink max-md:text-muted">{c.punto_nombre ?? "—"}</span>
+                  {c.punto_codigo ? <span className="cifra text-xs text-muted max-md:hidden">{c.punto_codigo}</span> : null}
+                </span>
+              </td>
+              <td
+                className={`${TD} text-muted max-md:order-4 max-md:text-[13px] max-md:before:mx-1.5 max-md:before:content-['·']`}
+              >
+                <span>
+                  <span aria-hidden>{movimiento.flecha}</span> {movimiento.texto}
+                </span>
+              </td>
+              <td className={`${TD} max-md:order-2 max-md:flex max-md:basis-28 max-md:justify-end`}>
+                <Pildora tono={TONO_ESTADO[c.estado]}>{etiquetaEstado(c.estado)}</Pildora>
+              </td>
+              <td className={`${TD} max-md:order-6 max-md:basis-full`}>
+                {c.responsable_nombre ? (
+                  <span className="flex flex-col">
+                    <span className="text-ink">{c.responsable_nombre}</span>
+                    <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
+                      {c.responsable_cedula ? <span>C.C. {c.responsable_cedula}</span> : null}
+                      {c.estado === "confirmado" && c.firma_url ? (
+                        <button type="button" className={ENLACE_GRIS} onClick={() => onVerFirma(c)}>
+                          Ver firma
+                        </button>
+                      ) : null}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-muted">—</span>
+                )}
+              </td>
+              <td
+                className={`${TD} whitespace-nowrap tabular-nums text-muted max-md:order-5 max-md:text-[13px] max-md:before:mx-1.5 max-md:before:content-['·']`}
+              >
+                {fechaCorta(c.resuelto_at ?? c.creado_at)}
+              </td>
+              <td className={`${TD} max-md:order-7 max-md:basis-full`}>
+                <div className="flex items-center justify-end gap-1">
+                  {principal ? (
+                    <button type="button" className={BTN_FILA} onClick={principal.onClick}>
+                      {principal.etiqueta}
+                    </button>
+                  ) : null}
+                  <MenuAcciones etiqueta={`Más acciones para ${c.numero}`} items={menu} />
+                </div>
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );

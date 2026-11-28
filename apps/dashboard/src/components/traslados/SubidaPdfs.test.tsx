@@ -29,6 +29,29 @@ describe("SubidaPdfs", () => {
     expect(entrada()).toHaveAttribute("accept", ".pdf,application/pdf");
   });
 
+  it("es una franja de una linea con la ayuda y el texto de elegir archivos", () => {
+    render(<SubidaPdfs />);
+    const zona = screen.getByTestId("zona-subida");
+    expect(zona).toHaveTextContent("Arrastra los PDF aquí o");
+    expect(zona).toHaveTextContent("elige archivos");
+    expect(zona).toHaveTextContent("hasta 20 archivos de 5 MB");
+  });
+
+  it("se resalta mientras se arrastra encima", () => {
+    render(<SubidaPdfs />);
+    const zona = screen.getByTestId("zona-subida");
+    fireEvent.dragOver(zona, { dataTransfer: { files: [] } });
+    expect(zona).toHaveTextContent("Suelta aquí los PDF");
+    fireEvent.dragLeave(zona);
+    expect(zona).toHaveTextContent("Arrastra los PDF aquí o");
+  });
+
+  it("acepta una entradaRef externa para abrir el selector desde otro boton", () => {
+    const ref = { current: null as HTMLInputElement | null };
+    render(<SubidaPdfs entradaRef={ref} />);
+    expect(ref.current).toBe(entrada());
+  });
+
   it("sube cada archivo, muestra el progreso y el resultado de cada uno", async () => {
     api.subirTraslados.mockImplementation(async (archivos: File[]) => {
       const nombre = archivos[0].name;

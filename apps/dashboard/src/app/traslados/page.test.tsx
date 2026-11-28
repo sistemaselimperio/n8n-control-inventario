@@ -142,6 +142,16 @@ async function esperarFila(nombreTabla: string, texto: string) {
   return within(t).findByText(texto);
 }
 
+// Fila de la lista de devueltos o de borradores (listas, no tablas).
+const itemLista = async (nombreLista: string, texto: string) =>
+  (await within(await screen.findByRole("list", { name: nombreLista })).findByText(texto)).closest("li") as HTMLElement;
+
+// Abre el menu de acciones de un comprobante o borrador por su numero.
+async function abrirMenu(numero: string) {
+  await userEvent.click(screen.getByRole("button", { name: `Más acciones para ${numero}` }));
+  return screen.getByRole("menu");
+}
+
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
   toast.success.mockReset();
@@ -173,7 +183,7 @@ describe("admin y encargada", () => {
     expect(screen.getByRole("heading", { name: "Traslados" })).toBeInTheDocument();
     expect(screen.getByLabelText("Seleccionar PDFs")).toBeInTheDocument();
     expect(await screen.findByText("borrador400.pdf")).toBeInTheDocument();
-    expect(await esperarFila("Bandeja de devueltos", "FV 300")).toBeInTheDocument();
+    expect(await itemLista("Devueltos", "FV 300")).toBeInTheDocument();
     expect(await esperarFila("Comprobantes", "FV 100")).toBeInTheDocument();
   });
 
@@ -199,18 +209,18 @@ describe("admin y encargada", () => {
     await userEvent.click(within(f2).getByRole("button", { name: "Ver firma" }));
     expect(screen.getByRole("img", { name: /Firma/ })).toHaveAttribute("src", "http://x/firma.png");
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(within(f2).getByRole("button", { name: "fv200.pdf" }));
+    await userEvent.click(within(f2).getByRole("button", { name: "Ver PDF de FV 200" }));
     expect(screen.getByTitle("fv200.pdf")).toHaveAttribute("src", "http://x/fv200.pdf");
   });
 
   it("los filtros consultan al backend con estado, tipo y punto", async () => {
     montar(ADMIN);
     await esperarFila("Comprobantes", "FV 100");
-    await userEvent.selectOptions(screen.getByLabelText("Estado"), "confirmado");
+    await userEvent.click(within(screen.getByRole("group", { name: "Estado" })).getByRole("button", { name: /^Confirmados/ }));
     await waitFor(() =>
       expect(api.fetchComprobantes).toHaveBeenCalledWith(expect.objectContaining({ estado: "confirmado", limit: 50 })),
     );
-    await userEvent.selectOptions(screen.getByLabelText("Movimiento"), "salida");
+    await userEvent.click(within(screen.getByRole("group", { name: "Movimiento" })).getByRole("button", { name: "Salida" }));
     await waitFor(() => expect(api.fetchComprobantes).toHaveBeenCalledWith(expect.objectContaining({ tipo: "salida" })));
     await userEvent.selectOptions(screen.getByLabelText("Punto"), "p2");
     await waitFor(() => expect(api.fetchComprobantes).toHaveBeenCalledWith(expect.objectContaining({ punto_id: "p2" })));
@@ -226,7 +236,8 @@ describe("admin y encargada", () => {
   it("Historial abre la linea de tiempo del comprobante", async () => {
     montar(ADMIN);
     await esperarFila("Comprobantes", "FV 100");
-    await userEvent.click(within(fila("Comprobantes", "FV 100")).getByRole("button", { name: "Historial" }));
+    await abrirMenu("FV 100");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Historial" }));
     expect(await screen.findByText("Envio inicial")).toBeInTheDocument();
     expect(api.fetchComprobante).toHaveBeenCalledWith("c1");
   });
@@ -234,10 +245,13 @@ describe("admin y encargada", () => {
   it("Devolver solo aparece en confirmados para la encargada, y pide motivo", async () => {
     montar(ENCARGADA);
     await esperarFila("Comprobantes", "FV 100");
-    expect(within(fila("Comprobantes", "FV 100")).queryByRole("button", { name: "Devolver" })).toBeNull();
     expect(within(fila("Comprobantes", "FV 100")).queryByRole("button", { name: "Confirmar" })).toBeNull();
+    await abrirMenu("FV 100");
+    expect(screen.queryByRole("menuitem", { name: "Devolver" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
     api.devolverComprobante.mockResolvedValue(CONFIRMADO);
-    await userEvent.click(within(fila("Comprobantes", "FV 200")).getByRole("button", { name: "Devolver" }));
+    await abrirMenu("FV 200");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Devolver" }));
     await userEvent.type(screen.getByLabelText(/Motivo/), "Firma ilegible");
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Devolver" }));
     await waitFor(() => expect(api.devolverComprobante).toHaveBeenCalledWith("c2", "Firma ilegible", undefined));
@@ -247,7 +261,8 @@ describe("admin y encargada", () => {
     api.eliminarTraslado.mockResolvedValue({ ok: true, archivos_borrados: 1 });
     montar(ADMIN);
     await esperarFila("Comprobantes", "FV 100");
-    await userEvent.click(within(fila("Comprobantes", "FV 100")).getByRole("button", { name: "Eliminar" }));
+    await abrirMenu("FV 100");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Eliminar" }));
     expect(api.eliminarTraslado).not.toHaveBeenCalled();
     expect(screen.getByText(/no se puede deshacer/i)).toBeInTheDocument();
     const dialogo = screen.getByRole("dialog", { name: "Eliminar traslado" });
@@ -259,7 +274,7 @@ describe("admin y encargada", () => {
   describe("borradores", () => {
     it("muestran advertencias y lo leido del PDF", async () => {
       montar(ADMIN);
-      const tarjeta = (await screen.findByText("borrador400.pdf")).closest("article") as HTMLElement;
+      const tarjeta = (await screen.findByText("borrador400.pdf")).closest("li") as HTMLElement;
       expect(within(tarjeta).getByText("No se reconoció el destino")).toBeInTheDocument();
       expect(within(tarjeta).getByText("FV 400")).toBeInTheDocument();
     });
@@ -267,8 +282,8 @@ describe("admin y encargada", () => {
     it("Enviar a los puntos avisa el exito", async () => {
       api.enviarTraslado.mockResolvedValue({});
       montar(ADMIN);
-      const tarjeta = (await screen.findByText("borrador400.pdf")).closest("article") as HTMLElement;
-      await userEvent.click(within(tarjeta).getByRole("button", { name: "Enviar a los puntos" }));
+      const tarjeta = (await screen.findByText("borrador400.pdf")).closest("li") as HTMLElement;
+      await userEvent.click(within(tarjeta).getByRole("button", { name: "Enviar" }));
       await waitFor(() => expect(api.enviarTraslado).toHaveBeenCalledWith("b1"));
       expect(toast.success).toHaveBeenCalledWith("Traslado enviado a los puntos");
     });
@@ -277,8 +292,8 @@ describe("admin y encargada", () => {
       const { ErrorTraslado } = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
       api.enviarTraslado.mockRejectedValue(new ErrorTraslado("No se puede enviar", 422, ["Falta el punto de destino", "Falta la fecha"]));
       montar(ADMIN);
-      const tarjeta = (await screen.findByText("borrador400.pdf")).closest("article") as HTMLElement;
-      await userEvent.click(within(tarjeta).getByRole("button", { name: "Enviar a los puntos" }));
+      const tarjeta = (await screen.findByText("borrador400.pdf")).closest("li") as HTMLElement;
+      await userEvent.click(within(tarjeta).getByRole("button", { name: "Enviar" }));
       expect(await within(tarjeta).findByText("No se puede enviar")).toBeInTheDocument();
       expect(within(tarjeta).getByText("Falta el punto de destino")).toBeInTheDocument();
       expect(within(tarjeta).getByText("Falta la fecha")).toBeInTheDocument();
@@ -286,7 +301,7 @@ describe("admin y encargada", () => {
 
     it("Editar abre el modal con los puntos", async () => {
       montar(ADMIN);
-      const tarjeta = (await screen.findByText("borrador400.pdf")).closest("article") as HTMLElement;
+      const tarjeta = (await screen.findByText("borrador400.pdf")).closest("li") as HTMLElement;
       await userEvent.click(within(tarjeta).getByRole("button", { name: "Editar" }));
       const dialogo = screen.getByRole("dialog", { name: "Editar borrador" });
       expect(within(dialogo).getByLabelText("Número")).toHaveValue("FV 400");
@@ -295,23 +310,21 @@ describe("admin y encargada", () => {
     });
   });
 
-  describe("bandeja de devueltos", () => {
-    it("muestra punto, numero, responsable con cedula y motivo", async () => {
+  describe("devueltos", () => {
+    it("muestra numero, punto y motivo", async () => {
       montar(ADMIN);
-      await esperarFila("Bandeja de devueltos", "FV 300");
-      const f = fila("Bandeja de devueltos", "FV 300");
+      const f = await itemLista("Devueltos", "FV 300");
       expect(within(f).getByText("Punto Norte")).toBeInTheDocument();
-      expect(within(f).getByText("Pedro Gil")).toBeInTheDocument();
-      expect(within(f).getByText(/C\.C\. 888999000/)).toBeInTheDocument();
       expect(within(f).getByText("Cantidad errada")).toBeInTheDocument();
     });
 
-    it("tiene Historial, Corregir y reenviar y Eliminar traslado", async () => {
+    it("tiene Corregir y reenviar visible, y Historial y Eliminar traslado en el menu", async () => {
       montar(ADMIN);
-      await esperarFila("Bandeja de devueltos", "FV 300");
-      const f = fila("Bandeja de devueltos", "FV 300");
-      expect(within(f).getByRole("button", { name: "Historial" })).toBeInTheDocument();
-      expect(within(f).getByRole("button", { name: "Eliminar traslado" })).toBeInTheDocument();
+      const f = await itemLista("Devueltos", "FV 300");
+      await userEvent.click(within(f).getByRole("button", { name: "Más acciones para FV 300" }));
+      expect(screen.getByRole("menuitem", { name: "Historial" })).toBeInTheDocument();
+      expect(screen.getByRole("menuitem", { name: "Eliminar traslado" })).toBeInTheDocument();
+      await userEvent.keyboard("{Escape}");
       await userEvent.click(within(f).getByRole("button", { name: "Corregir y reenviar" }));
       expect(screen.getByRole("dialog", { name: "Corregir y reenviar" })).toBeInTheDocument();
     });
@@ -324,7 +337,7 @@ describe("usuario de punto", () => {
     await esperarFila("Comprobantes", "FV 100");
     expect(screen.queryByLabelText("Seleccionar PDFs")).toBeNull();
     expect(screen.queryByText("borrador400.pdf")).toBeNull();
-    expect(screen.queryByRole("table", { name: "Bandeja de devueltos" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Devueltos" })).toBeNull();
     expect(api.fetchTraslados).not.toHaveBeenCalled();
     // El backend ya filtra por su punto: no se ofrece elegir otro.
     expect(screen.queryByLabelText("Punto")).toBeNull();
@@ -332,7 +345,8 @@ describe("usuario de punto", () => {
 
   it("muestra el contador de pendientes en el encabezado", async () => {
     montar(PUNTO);
-    expect(await screen.findByText(/3 pendientes/)).toBeInTheDocument();
+    expect(await screen.findByText("3 comprobantes")).toBeInTheDocument();
+    expect(screen.getByText(/por confirmar en tu punto/)).toBeInTheDocument();
     expect(api.fetchComprobantes).toHaveBeenCalledWith(expect.objectContaining({ estado: "pendiente", limit: 1 }));
   });
 
@@ -341,11 +355,14 @@ describe("usuario de punto", () => {
     await esperarFila("Comprobantes", "FV 100");
     const pendiente = fila("Comprobantes", "FV 100");
     expect(within(pendiente).getByRole("button", { name: "Confirmar" })).toBeInTheDocument();
-    expect(within(pendiente).getByRole("button", { name: "Devolver" })).toBeInTheDocument();
-    expect(within(pendiente).queryByRole("button", { name: "Eliminar" })).toBeNull();
+    await abrirMenu("FV 100");
+    expect(screen.getByRole("menuitem", { name: "Devolver" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Eliminar" })).toBeNull();
+    await userEvent.keyboard("{Escape}");
     const confirmado = fila("Comprobantes", "FV 200");
-    expect(within(confirmado).queryByRole("button", { name: "Devolver" })).toBeNull();
     expect(within(confirmado).queryByRole("button", { name: "Confirmar" })).toBeNull();
+    await abrirMenu("FV 200");
+    expect(screen.queryByRole("menuitem", { name: "Devolver" })).toBeNull();
   });
 
   it("Confirmar abre el modal de firma y pide quien recibe del punto del comprobante", async () => {
@@ -366,10 +383,12 @@ describe("lectura", () => {
     expect(screen.queryByLabelText("Seleccionar PDFs")).toBeNull();
     for (const numero of ["FV 100", "FV 200"]) {
       const f = fila("Comprobantes", numero);
-      expect(within(f).getByRole("button", { name: "Historial" })).toBeInTheDocument();
-      for (const nombre of ["Confirmar", "Devolver", "Eliminar"]) {
+      for (const nombre of ["Confirmar", "Reenviar"]) {
         expect(within(f).queryByRole("button", { name: nombre })).toBeNull();
       }
+      await abrirMenu(numero);
+      expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Historial"]);
+      await userEvent.keyboard("{Escape}");
     }
   });
 });
@@ -395,5 +414,42 @@ describe("estados de la lista", () => {
     await esperarFila("Comprobantes", "FV 100");
     await userEvent.click(screen.getByRole("button", { name: "Cargar más" }));
     await waitFor(() => expect(api.fetchComprobantes).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 })));
+  });
+});
+
+describe("encabezado de atencion y estados", () => {
+  it("la encargada ve borradores, devueltos y pendientes en negrita ambar", async () => {
+    montar(ENCARGADA);
+    expect(await screen.findByText("1 borrador")).toHaveClass("text-warn");
+    expect(screen.getByText("1 devuelto")).toBeInTheDocument();
+    expect(screen.getByText("3 pendientes")).toBeInTheDocument();
+  });
+
+  it("Subir PDF abre el selector de archivos de la carga", async () => {
+    montar(ADMIN);
+    const clic = vi.spyOn(screen.getByLabelText("Seleccionar PDFs") as HTMLInputElement, "click");
+    await userEvent.click(screen.getByRole("button", { name: "Subir PDF" }));
+    expect(clic).toHaveBeenCalled();
+  });
+
+  it("los conteos por estado piden solo un elemento por estado", async () => {
+    montar(ADMIN);
+    const grupo = await screen.findByRole("group", { name: "Estado" });
+    await waitFor(() => expect(within(grupo).getByRole("button", { name: /^Pendientes/ })).toHaveTextContent("3"));
+    for (const estado of ["pendiente", "confirmado", "devuelto"]) {
+      expect(api.fetchComprobantes).toHaveBeenCalledWith(expect.objectContaining({ estado, limit: 1 }));
+    }
+  });
+
+  it("Limpiar filtros aparece con un filtro activo y lo quita", async () => {
+    montar(ADMIN);
+    await esperarFila("Comprobantes", "FV 100");
+    expect(screen.queryByRole("button", { name: "Limpiar filtros" })).toBeNull();
+    await userEvent.click(within(screen.getByRole("group", { name: "Movimiento" })).getByRole("button", { name: "Ingreso" }));
+    await userEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+    expect(within(screen.getByRole("group", { name: "Movimiento" })).getByRole("button", { name: "Todos" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 });
