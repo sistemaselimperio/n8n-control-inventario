@@ -296,6 +296,41 @@ def test_cantidad_pegada_al_detalle_y_empaque_en_la_linea_siguiente():
     assert datos["advertencias"] == []
 
 
+# Variante NTI (Tinjacá): el encabezado de la tabla sale con las columnas pegadas
+# ("ReferenciaDetalle"). Antes no se reconocía la tabla y el PDF se rechazaba.
+_TEXTO_ENCABEZADO_PEGADO = """                                                                            TRASLADO ENTRE BODEGAS
+                                                                            TINJACA No:
+Nit: 74439231-1                                                   _7MJ0WC7I       NTI - 2642
+
+ConceptoSUGERIDO BULTOS 07 DE DICIEMBRE                             Pág:   1       Dic-07-2026
+
+ReferenciaDetalle                                          Emb.     Cant      Precio
+
+0303                                                         166,500.0010-20-30 NUTRIMON BULTO                       5.00
+18153                                                         17,000.00CAL VIVA X 50 KG  BULTO BULTO              10.00
+75936                                                         19,500.00SAL BLANCA * 40 KILOS UN                     5.00
+
+Bodega:01  BODEGA VENTAS               Peso          Totales             20.00
+Destino:24 BODEGA TINJACA
+
+   Elaboró        Revisó          Aprobó
+
+YOHANA
+"""
+
+
+def test_encabezado_de_tabla_con_columnas_pegadas():
+    datos = pdf.parsear_traslado_bodega(_TEXTO_ENCABEZADO_PEGADO)
+    assert datos["numero"] == "NTI-2642"
+    assert datos["destino_texto"] == "24 BODEGA TINJACA"
+    assert [(i["referencia"], i["detalle"], i["empaque"], i["cantidad"]) for i in datos["items"]] == [
+        ("0303", "10-20-30 NUTRIMON", "BULTO", 5),
+        ("18153", "CAL VIVA X 50 KG BULTO", "BULTO", 10),
+        ("75936", "SAL BLANCA * 40 KILOS", "UN", 5),
+    ]
+    assert datos["advertencias"] == []
+
+
 # Variante de los puntos TB (Susa, Saboya...): el numero sale sin guion,
 # solo con espacio entre el codigo y el numero ("TB4 7278").
 _TEXTO_NUMERO_SIN_GUION = """                                                      TRASLADO ENTRE BODEGAS

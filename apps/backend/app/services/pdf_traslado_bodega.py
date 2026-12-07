@@ -74,7 +74,8 @@ _MESES = {
 
 # Variantes de SysCafe: "Referencia ... Precio" y "REF/COD ... COSTO DETALLE
 # EMB CANT PRECIO" (este ultimo con los titulos pegados al extraer el texto).
-_ENCABEZADO_TABLA = re.compile(r"^\s*(?:Referencia\b.*\bPrecio\b|REF/COD\b.*PRECIO)")
+# En la variante NTI tambien sale pegado "ReferenciaDetalle": sin \b tras Referencia.
+_ENCABEZADO_TABLA = re.compile(r"^\s*(?:Referencia.*\bPrecio\b|REF/COD\b.*PRECIO)")
 # En algunas variantes el costo sale pegado al detalle ("147,318.2318-18-18
 # NUTRIMON", "41,100.00ALBENDAZOL") y puede venir enmascarado ("**,***,***.**")
 # o negativo; se descarta.
