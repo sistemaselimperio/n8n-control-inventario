@@ -262,6 +262,40 @@ def test_formato_sin_precio_con_costo_pegado():
     assert datos["advertencias"] == []
 
 
+# Detalle largo: la cantidad sale pegada al detalle ("X 10 ML2.00") y el empaque
+# baja a la linea siguiente ("JERINGA"). Antes se leia la cantidad como 0.00.
+_TEXTO_CANTIDAD_PEGADA = """AGROVETERINARIA LA REBAJA                                    TRASLADO ENTRE BODEGAS
+SANDRA MARCELA PAEZ PORRAS                                   MUZO No:
+ Nit: 1053323036-5                               _7MH0YY28          MVE - 168
+
+ Concepto   SUGERIDO VETERINARIA MUZO                    Pág:    1         Dic-05-2026
+
+ REF/COD                                                   COSTODETALLEEMBCANTPRECIO
+
+03190                                          58,495.68BRAVECTO 10-20                                       1.00        0.00
+77976                                          23,197.33SECAMAS INFUSION MAMARIA X 4 JERINGOS X 10 ML2.00        0.00
+                       JERINGA
+02892                                          18,502.72SPINOMAX DUO 9 A 18 KG                               2.00        0.00
+
+ Bodega:     NOR      BODEGA QUIMICOS VETERINARIA        Peso         Totales          5.00          0.00       846,523.41
+ Destino:    33       BODEGA MUZO
+
+    Elaboró                        Revisó                           Aprobó
+
+ ERIKA
+"""
+
+
+def test_cantidad_pegada_al_detalle_y_empaque_en_la_linea_siguiente():
+    datos = pdf.parsear_traslado_bodega(_TEXTO_CANTIDAD_PEGADA)
+    assert [(i["referencia"], i["detalle"], i["empaque"], i["cantidad"]) for i in datos["items"]] == [
+        ("03190", "BRAVECTO", "10-20", 1),
+        ("77976", "SECAMAS INFUSION MAMARIA X 4 JERINGOS X 10 ML", "JERINGA", 2),
+        ("02892", "SPINOMAX DUO 9 A 18", "KG", 2),
+    ]
+    assert datos["advertencias"] == []
+
+
 # Variante de los puntos TB (Susa, Saboya...): el numero sale sin guion,
 # solo con espacio entre el codigo y el numero ("TB4 7278").
 _TEXTO_NUMERO_SIN_GUION = """                                                      TRASLADO ENTRE BODEGAS

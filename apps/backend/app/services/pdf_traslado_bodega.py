@@ -88,8 +88,14 @@ _NUMERO = re.compile(r"\b([A-Z](?:\s?[A-Z0-9]){1,3})\s*-\s*(\d{1,7})(?![\d-])")
 # solo al final de la linea, para no tomar textos como "LOTE 15" del concepto.
 _NUMERO_SIN_GUION = re.compile(r"\b([A-Z][A-Z0-9]{1,3})\s+(\d{1,7})\s*$")
 _FECHA = re.compile(r"\b([A-Za-z]{3})-(\d{2})-(\d{4})\b")
-# El precio es opcional: hay variantes que terminan en la cantidad.
-_ITEM = re.compile(r"^\s*([0-9A-Za-z\-]+)\s+(.+?)\s+(\d+\.\d{1,2})(?:\s+([\d,]*\d\.\d{1,2}))?\s*$")
+# El precio es opcional: hay variantes que terminan en la cantidad. Con un
+# detalle largo la cantidad sale pegada a la ultima letra ("X 10 ML2.00"): el
+# grupo `pegada` lo marca y el empaque baja a la linea siguiente.
+_ITEM = re.compile(
+    r"^\s*([0-9A-Za-z\-]+)\s+(.+?)(?:\s+|(?P<pegada>(?<=[A-Za-z])))(\d+\.\d{1,2})(?:\s+([\d,]*\d\.\d{1,2}))?\s*$"
+)
+# Linea que solo trae el empaque de un renglon con la cantidad pegada ("JERINGA").
+_EMPAQUE_SUELTO = re.compile(r"^\s+([A-Za-z]+)\s*$")
 _TOTAL = re.compile(r"Totales\s+([\d,]*\d(?:\.\d+)?)")
 
 
@@ -182,14 +188,18 @@ def parsear_traslado_bodega(texto: str) -> dict:
     concepto = _primer_grupo(r"Concepto\s+(.*?)(?:\s{2,}|$)", encabezado)
 
     items: list[dict] = []
-    for linea in cuerpo:
+    for indice, linea in enumerate(cuerpo):
         if not linea.strip() or _ENCABEZADO_TABLA.match(linea):
             continue
         coincidencia = _ITEM.match(linea)
         if coincidencia:
-            referencia, descripcion, cantidad, precio = coincidencia.groups()
+            referencia, descripcion, pegada, cantidad, precio = coincidencia.groups()
             descripcion = _COSTO_PEGADO.sub("", descripcion, count=1)
-            detalle, empaque = _separar_empaque(descripcion)
+            if pegada is None:
+                detalle, empaque = _separar_empaque(descripcion)
+            else:
+                siguiente = _EMPAQUE_SUELTO.match(cuerpo[indice + 1]) if indice + 1 < len(cuerpo) else None
+                detalle, empaque = descripcion.strip(), siguiente.group(1) if siguiente else ""
             items.append(
                 {
                     "referencia": referencia,
