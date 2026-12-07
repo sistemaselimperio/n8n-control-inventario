@@ -17,13 +17,13 @@ MAX_MOTIVO = 500
 MAX_OBSERVACION = 500
 
 
-def _uuid_o_none(valor: str | None) -> str | None:
+def _uuid_o_none(valor: str | None, mensaje: str = "El identificador del punto no es válido") -> str | None:
     if valor is None:
         return None
     try:
         return str(UUID(valor))
     except ValueError:
-        raise ValueError("El identificador del punto no es válido") from None
+        raise ValueError(mensaje) from None
 
 
 class TrasladoEditar(BaseModel):
@@ -33,6 +33,7 @@ class TrasladoEditar(BaseModel):
     numero: str | None = None
     origen_punto_id: str | None = None
     destino_punto_id: str | None = None
+    empresa_id: str | None = None
     fecha: date | None = None
     concepto: str | None = Field(default=None, max_length=300)
 
@@ -40,6 +41,11 @@ class TrasladoEditar(BaseModel):
     @classmethod
     def _punto(cls, v: str | None) -> str | None:
         return _uuid_o_none(v)
+
+    @field_validator("empresa_id")
+    @classmethod
+    def _empresa(cls, v: str | None) -> str | None:
+        return _uuid_o_none(v, "La empresa no es válida")
 
 
 def _texto_o_none(valor: str | None) -> str | None:

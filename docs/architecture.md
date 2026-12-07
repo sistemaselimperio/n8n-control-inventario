@@ -92,12 +92,15 @@ logs (append-only)    (id uuid pk, evento, entidad_tipo, entidad_id, actor_id, s
 puntos                (… + es_interna bool, alias text[])  -- bodega propia (TB8, TB9, TBE, TB): su lado de un traslado no genera comprobante;
                                                            -- alias: otros nombres con que el PDF escribe el punto (solo coincidencia exacta)
 usuarios_dashboard    (… + punto_id fk -> puntos, cedula)  -- punto: solo ve/firma lo de ese punto; cedula: la que firma
+empresas              (id uuid pk, nombre, nit unique, activo, creado_at)  -- las dos empresas cuyos PDF llegan a los mismos puntos;
+                                                                           -- sembradas una sola vez (Fabian Paez 74439231-1, Sandra Paez - Agroveterinaria 1053323036-5)
 traslados             (id uuid pk, numero, archivo_nombre, pdf_ruta, estado borrador|enviado, advertencias jsonb,
-                       origen_punto_id, destino_punto_id, origen_texto, destino_texto, items jsonb, archivos jsonb, creado_por, …)
+                       origen_punto_id, destino_punto_id, empresa_id fk -> empresas (null = NIT no reconocido), nit_pdf,
+                       origen_texto, destino_texto, items jsonb, archivos jsonb, creado_por, …)
                        -- un PDF "TRASLADO ENTRE BODEGAS"; borrador = falta numero/origen/destino (advertencias), no se adivina
-traslado_comprobantes (id uuid pk, traslado_id fk on delete cascade, numero, tipo salida|ingreso, punto_id fk, estado pendiente|confirmado|devuelto,
+traslado_comprobantes (id uuid pk, traslado_id fk on delete cascade, empresa_id fk (copia la del traslado), numero, tipo salida|ingreso, punto_id fk, estado pendiente|confirmado|devuelto,
                        responsable_usuario_id/nombre/cedula, firma_ruta, observacion, motivo_devolucion, resuelto_at, …)
-                       -- unique (numero, punto_id, tipo) = barrera anti-duplicado; unique (traslado_id, tipo)
+                       -- unique (empresa_id, numero, punto_id, tipo) = barrera anti-duplicado; unique (traslado_id, tipo)
 ```
 
 DDL exacto: `apps/backend/app/db.py` (`_SCHEMA`, aplicado automáticamente al arrancar). Modelos de request/response (Pydantic): `apps/backend/app/models/`.
@@ -117,7 +120,7 @@ Código: `app/routers/traslados.py` (`/traslados/...`), `app/services/traslados.
 2. Cada PDF es un `traslado` con hasta dos `traslado_comprobantes`: SALIDA para el origen e INGRESO para el
    destino. Un lado cuyo punto es `es_interna` no genera comprobante. Si falta número, origen o destino queda en
    `borrador` con `advertencias`; la encargada lo completa (`PATCH`) y lo envía (`POST .../enviar`).
-3. Duplicados: `unique (numero, punto_id, tipo)`; un archivo repetido se reporta `duplicado` y no crea nada
+3. Duplicados: `unique (empresa_id, numero, punto_id, tipo)` (dos empresas pueden repetir numero); un archivo repetido se reporta `duplicado` y no crea nada
    (la carrera entre dos cargas cae en `UniqueViolationError`, igual que `duplicates.py`).
 4. Estados de un comprobante: `pendiente -> confirmado | devuelto`; `devuelto -> pendiente` (reenviar);
    `confirmado -> devuelto` (solo encargada/admin). Salida e ingreso son independientes.
@@ -141,6 +144,18 @@ Código: `app/routers/traslados.py` (`/traslados/...`), `app/services/traslados.
    alta, edición, desactivar y borrado definitivo; un punto con receptores no se puede borrar). Carga masiva:
    `python -m scripts.crear_receptores <ruta.csv> [--si]` (CSV `nombre,cedula,punto` fuera del repo; sin `--si`
    solo simula).
+
+8. Empresas: dos empresas envian traslados a los mismos puntos y nunca deben mezclarse. El parser lee el
+   `Nit: 74439231-1` del encabezado y `_procesar_pdf` busca la empresa **activa** con ese NIT (se comparan sin espacios
+   ni puntos); un lote mixto se reparte solo, archivo por archivo (`resultados[].empresa`). Si no hay NIT o no coincide,
+   el traslado queda `borrador` con la advertencia "No se pudo determinar la empresa" (se recalcula al editar como las
+   demas) y la encargada la elige en el borrador; la empresa solo cambia mientras sea borrador, y al enviar el comprobante
+   la copia. Todos los perfiles ven las dos empresas (no hay permisos por empresa; un punto sigue viendo solo lo suyo) y
+   los receptores se comparten. API: `GET /traslados` y `/traslados/comprobantes` aceptan `?empresa_id=` (en traslados
+   tambien `sin`), `GET /traslados/empresas` (activas) y `GET /traslados/resumen` (por empresa, borradores + pendientes
+   para las insignias de las pestanas; los borradores sin empresa van aparte). `/creador` > "Empresas" (`/empresas`,
+   admin: alta, edicion y desactivar; NIT unico, 409; nunca se borra). El dashboard muestra una pestana por empresa
+   (recuerda la ultima en localStorage; primera vez "Fabian Paez") y, si hay borradores sin empresa, la pestana "Sin empresa".
 
 ## 4. Viabilidad y riesgos
 

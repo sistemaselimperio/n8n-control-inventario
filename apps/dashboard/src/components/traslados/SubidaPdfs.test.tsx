@@ -81,6 +81,33 @@ describe("SubidaPdfs", () => {
     expect(items[3]).toHaveTextContent("No se pudo leer");
   });
 
+  it("cada archivo muestra la empresa a la que fue, o avisa que no se reconocio", async () => {
+    api.subirTraslados.mockImplementation(async (archivos: File[]) => {
+      const nombre = archivos[0].name;
+      const mapa: Record<string, object> = {
+        "a.pdf": {
+          archivo: "a.pdf", resultado: "creado", detalle: null, traslado: null,
+          empresa: { id: "e1", nombre: "Fabian Paez", nit: "74439231-1" },
+        },
+        "b.pdf": {
+          archivo: "b.pdf", resultado: "creado", detalle: null, traslado: null,
+          empresa: { id: "e2", nombre: "Sandra Paez - Agroveterinaria", nit: "1053323036-5" },
+        },
+        "c.pdf": { archivo: "c.pdf", resultado: "borrador", detalle: "Empresa no reconocida", traslado: null, empresa: null },
+        "d.pdf": { archivo: "d.pdf", resultado: "error", detalle: "No se pudo leer", traslado: null },
+      };
+      return { resultados: [mapa[nombre]] };
+    });
+    render(<SubidaPdfs />);
+    await userEvent.upload(entrada(), [pdf("a.pdf"), pdf("b.pdf"), pdf("c.pdf"), pdf("d.pdf")]);
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(4));
+    const items = screen.getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Fabian Paez");
+    expect(items[1]).toHaveTextContent("Sandra Paez - Agroveterinaria");
+    expect(items[2]).toHaveTextContent("Sin empresa");
+    expect(items[3]).not.toHaveTextContent("Sin empresa");
+  });
+
   it("muestra una barra de progreso mientras sube", async () => {
     let liberar: () => void = () => {};
     api.subirTraslados.mockImplementation(

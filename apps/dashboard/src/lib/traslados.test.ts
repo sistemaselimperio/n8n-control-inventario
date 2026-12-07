@@ -9,6 +9,12 @@ import {
   etiquetaPuntoOpcion,
   OTRA_PERSONA,
   quienRecibe,
+  CLAVE_EMPRESA_GUARDADA,
+  SIN_EMPRESA,
+  empresaInicial,
+  etiquetaEmpresa,
+  guardarEmpresa,
+  leerEmpresaGuardada,
 } from "./traslados";
 import type { Comprobante } from "./api";
 import type { UsuarioDashboard } from "./sesion";
@@ -146,5 +152,50 @@ describe("quienRecibe", () => {
     expect(quienRecibe({ ...base, cedula: "1234" })).toBeNull();
     expect(quienRecibe({ ...base, cedula: "12a4567" })).toBeNull();
     expect(quienRecibe({ ...base, cedula: "" })).toBeNull();
+  });
+});
+
+describe("pestanas por empresa", () => {
+  const EMPRESAS = [
+    { id: "e2", nombre: "Sandra Paez - Agroveterinaria" },
+    { id: "e1", nombre: "Fabian Paez" },
+  ];
+  const DISPONIBLES = ["e2", "e1"];
+
+  it("la ultima pestana se recuerda en localStorage de este navegador", () => {
+    window.localStorage.clear();
+    expect(leerEmpresaGuardada()).toBeNull();
+    guardarEmpresa("e2");
+    expect(window.localStorage.getItem(CLAVE_EMPRESA_GUARDADA)).toBe("e2");
+    expect(leerEmpresaGuardada()).toBe("e2");
+  });
+
+  it("la primera vez abre Fabian Paez aunque no sea la primera de la lista", () => {
+    expect(empresaInicial(EMPRESAS, DISPONIBLES, null, null)).toBe("e1");
+  });
+
+  it("sin Fabian Paez abre la primera empresa activa", () => {
+    expect(empresaInicial([EMPRESAS[0]], ["e2"], null, null)).toBe("e2");
+  });
+
+  it("prefiere la elegida y despues la guardada, siempre que sigan disponibles", () => {
+    expect(empresaInicial(EMPRESAS, DISPONIBLES, "e2", "e1")).toBe("e2");
+    expect(empresaInicial(EMPRESAS, DISPONIBLES, null, "e2")).toBe("e2");
+    // Una empresa desactivada despues (ya no disponible) no se vuelve a abrir.
+    expect(empresaInicial(EMPRESAS, DISPONIBLES, "e9", "e8")).toBe("e1");
+  });
+
+  it("la pestana de traslados sin empresa solo cuenta si esta disponible", () => {
+    expect(empresaInicial(EMPRESAS, [...DISPONIBLES, SIN_EMPRESA], SIN_EMPRESA, null)).toBe(SIN_EMPRESA);
+    expect(empresaInicial(EMPRESAS, DISPONIBLES, SIN_EMPRESA, null)).toBe("e1");
+  });
+
+  it("sin empresas no hay pestana", () => {
+    expect(empresaInicial([], [], null, null)).toBeNull();
+  });
+
+  it("etiqueta la empresa con su NIT", () => {
+    expect(etiquetaEmpresa({ nombre: "Fabian Paez", nit: "74439231-1" })).toBe("Fabian Paez · NIT 74439231-1");
+    expect(etiquetaEmpresa(null)).toBe("Sin empresa");
   });
 });

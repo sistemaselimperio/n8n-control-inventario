@@ -48,6 +48,8 @@ OPERACIONES = {
     "detalle_traslado": ("detalle_traslado", {"id": TRASLADO}, lambda c, h: c.get(f"/traslados/{TRASLADO}", headers=h), "todos"),
     "listar_comprobantes": ("listar_comprobantes", {"total": 0, "items": []}, lambda c, h: c.get("/traslados/comprobantes", headers=h), "todos"),
     "detalle_comprobante": ("detalle_comprobante", {"id": COMPROBANTE}, lambda c, h: c.get(f"/traslados/comprobantes/{COMPROBANTE}", headers=h), "todos"),
+    "empresas": ("empresas_para_traslados", [], lambda c, h: c.get("/traslados/empresas", headers=h), "todos"),
+    "resumen": ("resumen_por_empresa", {"empresas": [], "sin_empresa": {}}, lambda c, h: c.get("/traslados/resumen", headers=h), "todos"),
     "subir": ("subir_pdfs", [], lambda c, h: c.post("/traslados/subir", files=_pdfs("a.pdf"), headers=h), "gestion"),
     "editar": ("editar_borrador", {"id": TRASLADO}, lambda c, h: c.patch(f"/traslados/{TRASLADO}", json={"numero": "NPT-1"}, headers=h), "gestion"),
     "enviar": ("enviar", {"id": TRASLADO}, lambda c, h: c.post(f"/traslados/{TRASLADO}/enviar", headers=h), "gestion"),
@@ -135,13 +137,13 @@ async def test_filtros_de_comprobantes_llegan_al_servicio(cliente, pool, conn, m
         headers=_sesion(conn),
     )
     assert res.status_code == 200
-    assert llamadas[0][1] == {"punto_id": PUNTO, "estado": "devuelto", "tipo": "ingreso", "q": "NPT-18", "limit": 25, "offset": 50}
+    assert llamadas[0][1] == {"punto_id": PUNTO, "estado": "devuelto", "tipo": "ingreso", "q": "NPT-18", "limit": 25, "offset": 50, "empresa_id": None}
 
 
 async def test_filtros_por_defecto(cliente, pool, conn, monkeypatch):
     llamadas = _doble(monkeypatch, "listar_comprobantes", {"total": 0, "items": []})
     await cliente.get("/traslados/comprobantes", headers=_sesion(conn))
-    assert llamadas[0][1] == {"punto_id": None, "estado": None, "tipo": None, "q": None, "limit": 50, "offset": 0}
+    assert llamadas[0][1] == {"punto_id": None, "estado": None, "tipo": None, "q": None, "limit": 50, "offset": 0, "empresa_id": None}
 
 
 @pytest.mark.parametrize(
@@ -392,3 +394,50 @@ async def test_el_borrado_responde_lo_que_devuelve_el_servicio(cliente, pool, co
     _doble(monkeypatch, "eliminar", {"ok": True, "archivos_borrados": 3})
     res = await cliente.delete(f"/traslados/{TRASLADO}", headers=_sesion(conn))
     assert res.json() == {"ok": True, "archivos_borrados": 3}
+
+
+# --------------------------- empresas ---------------------------
+
+EMPRESA = str(uuid.uuid4())
+
+
+async def test_el_filtro_de_empresa_llega_al_servicio(cliente, pool, conn, monkeypatch):
+    llamadas = _doble(monkeypatch, "listar_comprobantes", {"total": 0, "items": []})
+    await cliente.get("/traslados/comprobantes", params={"empresa_id": EMPRESA}, headers=_sesion(conn))
+    assert llamadas[0][1]["empresa_id"] == EMPRESA
+    llamadas = _doble(monkeypatch, "listar_traslados", {"total": 0, "items": []})
+    await cliente.get("/traslados", params={"empresa_id": EMPRESA, "estado": "borrador"}, headers=_sesion(conn))
+    assert llamadas[0][1]["empresa_id"] == EMPRESA
+
+
+async def test_el_filtro_sin_empresa_se_acepta_en_el_listado_de_traslados(cliente, pool, conn, monkeypatch):
+    llamadas = _doble(monkeypatch, "listar_traslados", {"total": 0, "items": []})
+    res = await cliente.get("/traslados", params={"empresa_id": "sin"}, headers=_sesion(conn))
+    assert res.status_code == 200 and llamadas[0][1]["empresa_id"] == "sin"
+
+
+@pytest.mark.parametrize("ruta", ["/traslados", "/traslados/comprobantes"])
+async def test_empresa_id_invalido_es_422(cliente, pool, conn, monkeypatch, ruta):
+    llamadas = _doble(monkeypatch, "listar_traslados", {"total": 0, "items": []})
+    llamadas += _doble(monkeypatch, "listar_comprobantes", {"total": 0, "items": []})
+    res = await cliente.get(ruta, params={"empresa_id": "no-es-uuid"}, headers=_sesion(conn))
+    assert res.status_code == 422 and llamadas == []
+
+
+async def test_editar_acepta_la_empresa_y_su_null(cliente, pool, conn, monkeypatch):
+    llamadas = _doble(monkeypatch, "editar_borrador", {"id": TRASLADO})
+    res = await cliente.patch(f"/traslados/{TRASLADO}", json={"empresa_id": EMPRESA}, headers=_sesion(conn))
+    assert res.status_code == 200 and llamadas[0][0][2] == {"empresa_id": EMPRESA}
+    await cliente.patch(f"/traslados/{TRASLADO}", json={"empresa_id": None}, headers=_sesion(conn))
+    assert llamadas[1][0][2] == {"empresa_id": None}
+    res = await cliente.patch(f"/traslados/{TRASLADO}", json={"empresa_id": "x"}, headers=_sesion(conn))
+    assert res.status_code == 422 and len(llamadas) == 2
+
+
+async def test_las_rutas_empresas_y_resumen_no_las_captura_el_id_del_traslado(cliente, pool, conn, monkeypatch):
+    llamadas = _doble(monkeypatch, "empresas_para_traslados", [{"id": EMPRESA, "nombre": "X", "nit": "1-1"}])
+    res = await cliente.get("/traslados/empresas", headers=_sesion(conn))
+    assert res.status_code == 200 and res.json()[0]["id"] == EMPRESA and len(llamadas) == 1
+    _doble(monkeypatch, "resumen_por_empresa", {"empresas": [], "sin_empresa": {"borradores": 0, "pendientes": 0}})
+    res = await cliente.get("/traslados/resumen", headers=_sesion(conn))
+    assert res.status_code == 200 and res.json()["sin_empresa"] == {"borradores": 0, "pendientes": 0}

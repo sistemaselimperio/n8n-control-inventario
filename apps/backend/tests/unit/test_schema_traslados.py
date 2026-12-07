@@ -76,11 +76,18 @@ def test_usuarios_dashboard_tiene_punto_y_cedula():
     assert "alter table usuarios_dashboard add column if not exists cedula text" in _SCHEMA
 
 
-def test_unico_de_comprobantes_por_numero_punto_y_tipo():
+def test_unico_de_comprobantes_por_empresa_numero_punto_y_tipo():
     assert re.search(
-        r"create unique index if not exists traslado_comprobantes_numero_punto_tipo_key\s+"
-        r"on traslado_comprobantes \(numero, punto_id, tipo\)",
+        r"create unique index if not exists traslado_comprobantes_empresa_numero_punto_tipo_key\s+"
+        r"on traslado_comprobantes \(empresa_id, numero, punto_id, tipo\)",
         _SCHEMA,
+    )
+    # El unico viejo (sin empresa) se quita y ya no se vuelve a crear en cada arranque.
+    assert "drop index if exists traslado_comprobantes_numero_punto_tipo_key;" in _SCHEMA
+    assert "create unique index if not exists traslado_comprobantes_numero_punto_tipo_key" not in _SCHEMA
+    # Primero el unico nuevo, despues se quita el viejo (nunca queda sin barrera).
+    assert _SCHEMA.index("traslado_comprobantes_empresa_numero_punto_tipo_key") < _SCHEMA.index(
+        "drop index if exists traslado_comprobantes_numero_punto_tipo_key"
     )
 
 
@@ -144,3 +151,55 @@ def test_el_comprobante_enlaza_al_receptor_y_el_borrado_del_receptor_no_pierde_h
 
 def test_receptores_punto_no_viaja_por_realtime():
     assert "add table receptores_punto" not in _SCHEMA
+
+
+# --------------------------- empresas ---------------------------
+
+
+def test_empresas_tiene_su_tabla_idempotente_con_nit_unico():
+    assert "create table if not exists empresas (" in _SCHEMA
+    bloque = _SCHEMA.split("create table if not exists empresas (")[1].split(");")[0]
+    assert "id uuid primary key default gen_random_uuid()" in bloque
+    assert "nombre text not null" in bloque
+    assert "nit text not null unique" in bloque
+    assert "activo boolean not null default true" in bloque
+    assert "creado_at timestamptz not null default now()" in bloque
+
+
+def _bloque_empresas() -> str:
+    coincidencia = re.search(
+        r"do \$\$\s*begin\s*if not exists \(\s*select 1 from information_schema\.columns"
+        r"(?:(?!end \$\$;).)*?column_name = 'empresa_id'.*?end \$\$;",
+        _SCHEMA,
+        flags=re.S,
+    )
+    assert coincidencia, "No se encontro el bloque que agrega y siembra traslados.empresa_id"
+    return coincidencia.group(0)
+
+
+def test_empresa_id_se_agrega_siembra_y_rellena_en_un_solo_bloque_condicionado():
+    bloque = _bloque_empresas()
+    assert "table_name = 'traslados'" in bloque
+    assert "add column if not exists empresa_id uuid references empresas(id)" in bloque
+    assert "'Fabian Paez'" in bloque and "'74439231-1'" in bloque
+    assert "'Sandra Paez - Agroveterinaria'" in bloque and "'1053323036-5'" in bloque
+    assert "on conflict (nit) do nothing" in bloque
+    # Los traslados que ya existian quedan con la empresa del NIT 74439231-1.
+    assert re.search(r"update traslados set empresa_id = \(select id from empresas where nit = '74439231-1'\)", bloque)
+    assert "update traslado_comprobantes" in bloque
+
+
+def test_el_seed_de_empresas_no_corre_fuera_del_bloque():
+    """Un seed suelto se repetiria en cada arranque y pisaria lo editado desde /creador."""
+    sin_bloque = _SCHEMA.replace(_bloque_empresas(), "")
+    assert "'Fabian Paez'" not in sin_bloque and "'1053323036-5'" not in sin_bloque
+    assert "update traslados set empresa_id" not in sin_bloque
+
+
+def test_las_empresas_se_crean_antes_de_que_algo_las_referencie():
+    assert _SCHEMA.index("create table if not exists empresas") < _SCHEMA.index("empresa_id uuid references empresas(id)")
+
+
+def test_el_comprobante_y_el_traslado_guardan_la_empresa_y_el_nit_leido():
+    assert re.search(r"alter table traslado_comprobantes\s+add column if not exists empresa_id uuid references empresas\(id\)", _SCHEMA)
+    assert "alter table traslados add column if not exists nit_pdf text" in _SCHEMA

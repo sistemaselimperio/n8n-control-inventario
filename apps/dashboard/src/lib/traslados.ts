@@ -13,6 +13,48 @@ export const CLAVE_TRASLADOS = "traslados";
 export const revalidarTraslados = () =>
   mutateGlobal((key) => Array.isArray(key) && key[0] === CLAVE_TRASLADOS);
 
+// --- Pestanas por empresa --------------------------------------------------
+// Valor de la pestana de los traslados que aun no tienen empresa (NIT desconocido).
+export const SIN_EMPRESA = "sin";
+
+// Clave de localStorage con la ultima pestana elegida en este navegador.
+export const CLAVE_EMPRESA_GUARDADA = "traslados:empresa";
+
+export function leerEmpresaGuardada(): string | null {
+  try {
+    return window.localStorage.getItem(CLAVE_EMPRESA_GUARDADA);
+  } catch {
+    return null;
+  }
+}
+
+export function guardarEmpresa(valor: string) {
+  try {
+    window.localStorage.setItem(CLAVE_EMPRESA_GUARDADA, valor);
+  } catch {
+    // Sin almacenamiento (modo privado): la pestana simplemente no se recuerda.
+  }
+}
+
+// Pestana a mostrar: la elegida ahora si sigue disponible; si no, la guardada en
+// este navegador; si tampoco, la empresa "Fabian Paez" o, en su defecto, la
+// primera activa. null mientras no haya empresas.
+export function empresaInicial(
+  empresas: { id: string; nombre: string }[],
+  disponibles: string[],
+  elegida: string | null,
+  guardada: string | null,
+): string | null {
+  for (const candidata of [elegida, guardada]) {
+    if (candidata && disponibles.includes(candidata)) return candidata;
+  }
+  const fabian = empresas.find((e) => e.nombre.trim().toLowerCase() === "fabian paez");
+  return (fabian ?? empresas[0])?.id ?? null;
+}
+
+export const etiquetaEmpresa = (e: { nombre: string; nit: string } | null | undefined) =>
+  e ? `${e.nombre} · NIT ${e.nit}` : "Sin empresa";
+
 // Cedula de quien firma: solo digitos, 5 a 15 (misma regla del backend).
 export const CEDULA_FIRMA_VALIDA = /^\d{5,15}$/;
 

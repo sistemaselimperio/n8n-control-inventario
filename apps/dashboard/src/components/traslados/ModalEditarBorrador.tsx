@@ -1,13 +1,14 @@
 "use client";
 
 // Edicion de un traslado en borrador: lo que el sistema leyo del PDF se
-// corrige a mano (numero, origen, destino, fecha, concepto). Un campo vacio se
-// envia como null (limpia el valor).
+// corrige a mano (numero, empresa, origen, destino, fecha, concepto). Un campo
+// vacio se envia como null (limpia el valor). La empresa solo se cambia aqui,
+// mientras sea borrador: una vez enviado queda fija.
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { actualizarTraslado, type PuntoTraslado, type Traslado } from "@/lib/api";
-import { etiquetaPuntoOpcion } from "@/lib/traslados";
+import { actualizarTraslado, type EmpresaTraslado, type PuntoTraslado, type Traslado } from "@/lib/api";
+import { etiquetaEmpresa, etiquetaPuntoOpcion } from "@/lib/traslados";
 import { Boton, CLASE_CAMPO } from "@/components/ui";
 import { Dato, ModalBase } from "./ModalBase";
 
@@ -38,15 +39,18 @@ const SelectorPunto = ({
 export function ModalEditarBorrador({
   traslado,
   puntos,
+  empresas = [],
   onCerrar,
   onHecho,
 }: {
   traslado: Traslado;
   puntos: PuntoTraslado[];
+  empresas?: EmpresaTraslado[];
   onCerrar: () => void;
   onHecho: () => void;
 }) {
   const [numero, setNumero] = useState(traslado.numero ?? "");
+  const [empresa, setEmpresa] = useState(traslado.empresa_id ?? "");
   const [origen, setOrigen] = useState(traslado.origen_punto_id ?? "");
   const [destino, setDestino] = useState(traslado.destino_punto_id ?? "");
   const [fecha, setFecha] = useState(traslado.fecha?.slice(0, 10) ?? "");
@@ -62,6 +66,7 @@ export function ModalEditarBorrador({
         numero: numero.trim() || null,
         origen_punto_id: origen || null,
         destino_punto_id: destino || null,
+        empresa_id: empresa || null,
         fecha: fecha || null,
         concepto: concepto.trim() || null,
       });
@@ -82,6 +87,22 @@ export function ModalEditarBorrador({
           <Dato etiqueta="Leído en el PDF: destino">{traslado.destino_texto ?? "—"}</Dato>
         </div>
       ) : null}
+      <label className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-muted">Empresa</span>
+        <select aria-label="Empresa" value={empresa} onChange={(e) => setEmpresa(e.target.value)} className={CLASE_CAMPO}>
+          <option value="">Sin asignar</option>
+          {empresas.map((e) => (
+            <option key={e.id} value={e.id}>
+              {etiquetaEmpresa(e)}
+            </option>
+          ))}
+        </select>
+        {!traslado.empresa_id && traslado.nit_pdf ? (
+          <span className="text-xs text-muted">
+            NIT leído en el PDF: <span className="cifra">{traslado.nit_pdf}</span>
+          </span>
+        ) : null}
+      </label>
       <label className="flex flex-col gap-1">
         <span className="text-xs font-medium text-muted">Número</span>
         <input aria-label="Número" value={numero} onChange={(e) => setNumero(e.target.value)} className={CLASE_CAMPO} />

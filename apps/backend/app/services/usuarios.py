@@ -48,6 +48,7 @@ _ENTIDAD_LOG = {
     "tipos_documento": "tipo_documento",
     "productos": "producto",
     "receptores_punto": "receptor_punto",
+    "empresas": "empresa",
 }
 
 _CAMPOS_UUID = ("id", "punto_id")

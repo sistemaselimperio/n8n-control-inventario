@@ -13,6 +13,7 @@ Salida e ingreso son independientes: ninguna regla depende del orden entre ellos
 import re
 import unicodedata
 from dataclasses import dataclass
+from typing import Any
 
 from app.models.traslado import TIPOS_COMPROBANTE
 from app.models.traslado_punto import normalizar_numero_syscafe
@@ -31,7 +32,10 @@ MSG_SIN_ORIGEN = "No se pudo determinar el punto de origen. Elígelo manualmente
 MSG_SIN_DESTINO = "No se pudo determinar el punto de destino. Elígelo manualmente"
 MSG_MISMO_PUNTO = "El origen y el destino son el mismo punto. Corrige uno de los dos"
 MSG_AMBOS_INTERNOS = "El origen y el destino son bodegas internas: no hay comprobantes que generar"
-_BLOQUEANTES = {MSG_SIN_NUMERO, MSG_SIN_ORIGEN, MSG_SIN_DESTINO, MSG_MISMO_PUNTO, MSG_AMBOS_INTERNOS}
+MSG_SIN_EMPRESA = "No se pudo determinar la empresa. Elígela manualmente"
+_BLOQUEANTES = {
+    MSG_SIN_NUMERO, MSG_SIN_ORIGEN, MSG_SIN_DESTINO, MSG_MISMO_PUNTO, MSG_AMBOS_INTERNOS, MSG_SIN_EMPRESA,
+}
 
 
 class TrasladoNoEncontrado(Exception):
@@ -141,6 +145,24 @@ def resolver_punto(texto: str | None, puntos: list[dict]) -> dict | None:
     return sugerir_punto(texto, puntos)
 
 
+# --------------------------- empresa ---------------------------
+
+
+def _nit_plano(nit: str | None) -> str:
+    """NIT sin espacios ni puntos, para comparar el del PDF con el guardado."""
+    return re.sub(r"[\s.]", "", nit or "")
+
+
+def resolver_empresa(nit: str | None, empresas: list[dict]) -> dict | None:
+    """Empresa (de las indicadas, normalmente las activas) cuyo NIT coincide con
+    el leido del PDF, ignorando espacios y puntos. None si no hay NIT o no
+    coincide ninguna: nunca se adivina."""
+    buscado = _nit_plano(nit)
+    if not buscado:
+        return None
+    return next((e for e in empresas if _nit_plano(e.get("nit")) == buscado), None)
+
+
 # --------------------------- plan de comprobantes ---------------------------
 
 
@@ -156,11 +178,17 @@ class Evaluacion:
     bloqueantes: list[str]
 
 
-def evaluar_traslado(numero: str | None, origen: dict | None, destino: dict | None) -> Evaluacion:
+_SIN_EVALUAR: Any = object()
+
+
+def evaluar_traslado(
+    numero: str | None, origen: dict | None, destino: dict | None, *, empresa: Any = _SIN_EVALUAR
+) -> Evaluacion:
     """Que comprobantes genera un traslado y que impide enviarlo.
 
     Un lado interno (es_interna) no genera comprobante. Si algo bloquea, no se
-    planifica ninguno: el traslado queda en borrador hasta completarlo."""
+    planifica ninguno: el traslado queda en borrador hasta completarlo. Si se
+    indica `empresa`, None bloquea (MSG_SIN_EMPRESA); sin indicarla no se evalua."""
     bloqueantes: list[str] = []
     if not numero:
         bloqueantes.append(MSG_SIN_NUMERO)
@@ -173,6 +201,8 @@ def evaluar_traslado(numero: str | None, origen: dict | None, destino: dict | No
             bloqueantes.append(MSG_MISMO_PUNTO)
         elif origen.get("es_interna") and destino.get("es_interna"):
             bloqueantes.append(MSG_AMBOS_INTERNOS)
+    if empresa is None:
+        bloqueantes.append(MSG_SIN_EMPRESA)
     if bloqueantes:
         return Evaluacion([], bloqueantes)
     plan = []

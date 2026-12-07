@@ -47,6 +47,7 @@ from app.services.traslados_reglas import (
     evaluar_traslado,
     fusionar_advertencias,
     normalizar_numero,
+    resolver_empresa,
     resolver_punto,
 )
 
@@ -65,6 +66,7 @@ __all__ = [
     "detalle_traslado",
     "devolver",
     "editar_borrador",
+    "empresas_para_traslados",
     "eliminar",
     "enviar",
     "listar_comprobantes",
@@ -72,12 +74,16 @@ __all__ = [
     "procesar_pdf",
     "puntos_para_traslados",
     "reenviar",
+    "resumen_por_empresa",
     "subir_pdfs",
 ]
 
-# Nombre del indice unico (numero, punto_id, tipo): asyncpg lo reporta como
-# constraint_name al violarse.
-_UNICO_COMPROBANTE = "traslado_comprobantes_numero_punto_tipo_key"
+# Nombre del indice unico (empresa_id, numero, punto_id, tipo): asyncpg lo
+# reporta como constraint_name al violarse.
+_UNICO_COMPROBANTE = "traslado_comprobantes_empresa_numero_punto_tipo_key"
+
+# Valor del filtro `empresa_id` para los traslados que aun no tienen empresa.
+SIN_EMPRESA = "sin"
 
 # El parser aborta si no encuentra numero; para poder dejar un borrador con el
 # resto de los datos se le inyecta este numero de relleno y luego se descarta.
@@ -87,16 +93,20 @@ _MENSAJE_SIN_NUMERO_PARSER = "número del traslado"
 _SQL_TRASLADO = """
 select t.*,
        po.nombre as origen_nombre, po.codigo as origen_codigo, po.es_interna as origen_es_interna,
-       pd.nombre as destino_nombre, pd.codigo as destino_codigo, pd.es_interna as destino_es_interna
+       pd.nombre as destino_nombre, pd.codigo as destino_codigo, pd.es_interna as destino_es_interna,
+       e.nombre as empresa_nombre, e.nit as empresa_nit
 from traslados t
 left join puntos po on po.id = t.origen_punto_id
 left join puntos pd on pd.id = t.destino_punto_id
+left join empresas e on e.id = t.empresa_id
 """
 
 _SQL_COMPROBANTE = """
-select c.*, p.nombre as punto_nombre, p.codigo as punto_codigo
+select c.*, p.nombre as punto_nombre, p.codigo as punto_codigo,
+       e.nombre as empresa_nombre, e.nit as empresa_nit
 from traslado_comprobantes c
 join puntos p on p.id = c.punto_id
+left join empresas e on e.id = c.empresa_id
 """
 
 _SQL_EXISTENTE = """
@@ -104,6 +114,7 @@ select c.id, c.traslado_id, c.numero, c.tipo, c.punto_id, c.estado, p.nombre as 
 from traslado_comprobantes c
 join puntos p on p.id = c.punto_id
 where c.numero = $1 and (c.punto_id::text || ':' || c.tipo) = any($2::text[])
+  and c.empresa_id = $3::uuid
 order by c.tipo desc
 limit 1
 """
@@ -111,15 +122,17 @@ limit 1
 _SQL_INSERTAR_TRASLADO = """
 insert into traslados (
     id, numero, archivo_nombre, pdf_ruta, estado, advertencias, fecha, concepto, elaboro,
-    origen_texto, destino_texto, items, origen_punto_id, destino_punto_id, archivos, creado_por, enviado_at
+    origen_texto, destino_texto, items, origen_punto_id, destino_punto_id, archivos, creado_por, enviado_at,
+    empresa_id, nit_pdf
 )
-values ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12::jsonb, $13::uuid, $14::uuid, $15::jsonb, $16, $17)
+values ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12::jsonb, $13::uuid, $14::uuid, $15::jsonb, $16, $17,
+        $18::uuid, $19)
 returning *
 """
 
 _SQL_INSERTAR_COMPROBANTE = """
-insert into traslado_comprobantes (traslado_id, numero, tipo, punto_id)
-values ($1::uuid, $2, $3, $4::uuid)
+insert into traslado_comprobantes (traslado_id, numero, tipo, punto_id, empresa_id)
+values ($1::uuid, $2, $3, $4::uuid, $5::uuid)
 returning *
 """
 
@@ -220,9 +233,47 @@ async def _punto_por_id(conn, punto_id) -> dict | None:
     return {"id": str(fila["id"]), "nombre": fila["nombre"], "codigo": fila["codigo"], "es_interna": bool(fila["es_interna"])}
 
 
+async def _empresas_activas(pool) -> list[dict]:
+    filas = await pool.fetch("select id, nombre, nit from empresas where activo = true order by nombre")
+    return [{"id": str(f["id"]), "nombre": f["nombre"], "nit": f["nit"]} for f in filas]
+
+
+async def _empresa_activa(conn, empresa_id: str | None) -> dict | None:
+    """Empresa activa con ese id o DatoInvalido; None si no se indico ninguna."""
+    if empresa_id is None:
+        return None
+    try:
+        uuid.UUID(str(empresa_id))
+        fila = await conn.fetchrow(
+            "select id, nombre, nit, activo from empresas where id = $1::uuid", str(empresa_id)
+        )
+    except ValueError:
+        fila = None
+    if fila is None or not fila["activo"]:
+        raise DatoInvalido("La empresa no existe o está inactiva")
+    return {"id": str(fila["id"]), "nombre": fila["nombre"], "nit": fila["nit"]}
+
+
+async def _empresa_por_id(conn, empresa_id) -> dict | None:
+    """Empresa (activa o no) tal como esta guardada; None si no hay id."""
+    if empresa_id is None:
+        return None
+    fila = await conn.fetchrow("select id, nombre, nit, activo from empresas where id = $1::uuid", str(empresa_id))
+    if fila is None:
+        return None
+    return {"id": str(fila["id"]), "nombre": fila["nombre"], "nit": fila["nit"]}
+
+
 # ---------------------------------------------------------------------------
 # Serializacion
 # ---------------------------------------------------------------------------
+
+
+def _empresa_resumen(fila: Any) -> dict | None:
+    empresa_id = fila.get("empresa_id")
+    if empresa_id is None:
+        return None
+    return {"id": str(empresa_id), "nombre": fila.get("empresa_nombre"), "nit": fila.get("empresa_nit")}
 
 
 def _punto_resumen(fila: Any, prefijo: str) -> dict | None:
@@ -246,6 +297,8 @@ def _serializar_comprobante(fila: Any, historial: list[dict] | None = None) -> d
         "punto_id": str(fila["punto_id"]),
         "punto_nombre": fila.get("punto_nombre"),
         "punto_codigo": fila.get("punto_codigo"),
+        "empresa_id": _s(fila.get("empresa_id")),
+        "empresa": _empresa_resumen(fila),
         "estado": fila["estado"],
         "responsable_usuario_id": _s(fila["responsable_usuario_id"]),
         "responsable_nombre": fila["responsable_nombre"],
@@ -278,6 +331,9 @@ def _serializar_traslado(
         "archivo_nombre": fila["archivo_nombre"],
         "pdf_url": _ruta_publica(fila["pdf_ruta"]),
         "estado": fila["estado"],
+        "empresa_id": _s(fila.get("empresa_id")),
+        "empresa": _empresa_resumen(fila),
+        "nit_pdf": fila.get("nit_pdf"),
         "advertencias": list(fila["advertencias"] or []),
         "fecha": fila["fecha"],
         "concepto": fila["concepto"],
@@ -301,11 +357,15 @@ def _serializar_traslado(
     return resultado
 
 
-def _con_nombres_de_punto(fila: dict, origen: dict | None, destino: dict | None) -> dict:
+def _con_nombres_de_punto(
+    fila: dict, origen: dict | None, destino: dict | None, empresa: dict | None = None
+) -> dict:
     """Agrega a la fila de un traslado recien escrito las columnas que el
-    select con joins (_SQL_TRASLADO) trae de los puntos."""
+    select con joins (_SQL_TRASLADO) trae de los puntos y de la empresa."""
     return {
         **fila,
+        "empresa_nombre": empresa and empresa["nombre"],
+        "empresa_nit": empresa and empresa["nit"],
         "origen_nombre": origen and origen["nombre"],
         "origen_codigo": origen and origen["codigo"],
         "origen_es_interna": origen and origen["es_interna"],
@@ -382,8 +442,10 @@ def _leer_traslado(texto: str) -> dict:
     return datos
 
 
-async def _buscar_existente(pool, numero: str, plan) -> dict | None:
-    fila = await pool.fetchrow(_SQL_EXISTENTE, numero, [f"{c.punto_id}:{c.tipo}" for c in plan])
+async def _buscar_existente(pool, numero: str, plan, empresa_id: str) -> dict | None:
+    """Comprobante ya cargado con ese numero para alguno de los lados del plan,
+    dentro de la misma empresa (dos empresas pueden repetir numero)."""
+    fila = await pool.fetchrow(_SQL_EXISTENTE, numero, [f"{c.punto_id}:{c.tipo}" for c in plan], empresa_id)
     if fila is None:
         return None
     return {
@@ -397,7 +459,9 @@ async def _buscar_existente(pool, numero: str, plan) -> dict | None:
     }
 
 
-async def _resultado_duplicado(archivo: str, existente: dict, perfil: PerfilTraslados) -> dict:
+async def _resultado_duplicado(
+    archivo: str, existente: dict, perfil: PerfilTraslados, empresa: dict | None = None
+) -> dict:
     await _evento(
         EventoLog.TRASLADO_DUPLICADO_BLOQUEADO,
         "traslado_comprobante",
@@ -415,6 +479,7 @@ async def _resultado_duplicado(archivo: str, existente: dict, perfil: PerfilTras
             f"ya existe ({existente['estado']})"
         ),
         "traslado": None,
+        "empresa": empresa,
         "comprobante_existente": existente,
     }
 
@@ -426,7 +491,8 @@ def _resultado_error(archivo: str, detalle: str) -> dict:
 async def procesar_pdf(nombre: str, contenido: bytes, perfil: PerfilTraslados) -> dict:
     """Procesa UN PDF y devuelve su resultado:
     {archivo, resultado: creado|borrador|duplicado|error, detalle, traslado,
-    comprobante_existente?}. Nunca lanza por un problema del archivo (solo
+    empresa?, comprobante_existente?}. `empresa` ({id, nombre, nit}) es la que
+    reconocio el NIT del PDF (None si no se reconocio). Nunca lanza por un problema del archivo (solo
     SinPermiso): un error se reporta en su resultado."""
     _exigir_gestion(perfil)
     archivo = _nombre_archivo(nombre)
@@ -449,15 +515,16 @@ async def _procesar_pdf(archivo: str, contenido: bytes, perfil: PerfilTraslados)
     puntos = await _puntos_activos(pool)
     origen = resolver_punto(datos["origen"], puntos)
     destino = resolver_punto(datos["destino_texto"], puntos)
+    empresa = resolver_empresa(datos["nit"], await _empresas_activas(pool))
     numero = datos["numero"]
-    evaluacion = evaluar_traslado(numero, origen, destino)
+    evaluacion = evaluar_traslado(numero, origen, destino, empresa=empresa)
     estado = "borrador" if evaluacion.bloqueantes else "enviado"
     advertencias = fusionar_advertencias(datos["advertencias"], evaluacion.bloqueantes)
 
     if evaluacion.comprobantes:
-        existente = await _buscar_existente(pool, numero, evaluacion.comprobantes)
+        existente = await _buscar_existente(pool, numero, evaluacion.comprobantes, empresa["id"])
         if existente is not None:
-            return await _resultado_duplicado(archivo, existente, perfil)
+            return await _resultado_duplicado(archivo, existente, perfil, empresa)
 
     traslado_id = str(uuid.uuid4())
     ruta = f"traslados/{traslado_id}/{uuid.uuid4().hex}.pdf"
@@ -484,9 +551,13 @@ async def _procesar_pdf(archivo: str, contenido: bytes, perfil: PerfilTraslados)
                     [ruta],
                     perfil.actor,
                     _ahora() if estado == "enviado" else None,
+                    empresa and empresa["id"],
+                    datos["nit"],
                 )
                 filas_comprobantes = [
-                    await conn.fetchrow(_SQL_INSERTAR_COMPROBANTE, traslado_id, numero, c.tipo, c.punto_id)
+                    await conn.fetchrow(
+                        _SQL_INSERTAR_COMPROBANTE, traslado_id, numero, c.tipo, c.punto_id, empresa["id"]
+                    )
                     for c in evaluacion.comprobantes
                 ]
     except asyncpg.UniqueViolationError as exc:
@@ -494,10 +565,10 @@ async def _procesar_pdf(archivo: str, contenido: bytes, perfil: PerfilTraslados)
         if exc.constraint_name != _UNICO_COMPROBANTE:
             raise
         # Otra carga se adelanto entre el chequeo y el insert.
-        existente = await _buscar_existente(pool, numero, evaluacion.comprobantes)
+        existente = await _buscar_existente(pool, numero, evaluacion.comprobantes, empresa["id"])
         if existente is None:
             raise
-        return await _resultado_duplicado(archivo, existente, perfil)
+        return await _resultado_duplicado(archivo, existente, perfil, empresa)
     except Exception:
         await storage_evidencia.borrar(ruta)
         raise
@@ -506,7 +577,15 @@ async def _procesar_pdf(archivo: str, contenido: bytes, perfil: PerfilTraslados)
     comprobantes = []
     for c in filas_comprobantes:
         punto = por_id[str(c["punto_id"])]
-        comprobantes.append({**c, "punto_nombre": punto["nombre"], "punto_codigo": punto["codigo"]})
+        comprobantes.append(
+            {
+                **c,
+                "punto_nombre": punto["nombre"],
+                "punto_codigo": punto["codigo"],
+                "empresa_nombre": empresa["nombre"],
+                "empresa_nit": empresa["nit"],
+            }
+        )
 
     await _evento(
         EventoLog.TRASLADO_CREADO,
@@ -527,13 +606,14 @@ async def _procesar_pdf(archivo: str, contenido: bytes, perfil: PerfilTraslados)
             sede_id=str(c["punto_id"]),
         )
     traslado = _serializar_traslado(
-        _con_nombres_de_punto(fila, origen, destino), [_serializar_comprobante(c) for c in comprobantes]
+        _con_nombres_de_punto(fila, origen, destino, empresa), [_serializar_comprobante(c) for c in comprobantes]
     )
     return {
         "archivo": archivo,
         "resultado": "creado" if estado == "enviado" else "borrador",
         "detalle": None if estado == "enviado" else "; ".join(evaluacion.bloqueantes),
         "traslado": traslado,
+        "empresa": empresa,
     }
 
 
@@ -565,6 +645,52 @@ async def puntos_para_traslados(perfil: PerfilTraslados) -> list[dict]:
     return [
         {k: v for k, v in p.items() if k != "alias"} for p in await _puntos_activos(pool) if perfil.ve(p["id"])
     ]
+
+
+async def empresas_para_traslados(perfil: PerfilTraslados) -> list[dict]:
+    """Empresas activas para las pestanas y selectores del dashboard:
+    [{id, nombre, nit}]. Todos los perfiles ven las dos (no hay permisos por empresa)."""
+    pool = await get_pool()
+    return await _empresas_activas(pool)
+
+
+async def resumen_por_empresa(perfil: PerfilTraslados) -> dict:
+    """Conteo para las insignias de las pestanas: por empresa activa, los
+    borradores y los comprobantes pendientes que el perfil puede ver. Lo que
+    aun no tiene empresa (borradores con NIT desconocido) va en `sin_empresa`.
+    {empresas: [{empresa_id, nombre, nit, borradores, pendientes}],
+    sin_empresa: {borradores, pendientes}}."""
+    pool = await get_pool()
+    empresas = await _empresas_activas(pool)
+    sql_borradores = "select t.empresa_id, count(*) as total from traslados t where t.estado = 'borrador'"
+    sql_pendientes = "select c.empresa_id, count(*) as total from traslado_comprobantes c where c.estado = 'pendiente'"
+    args: list[Any] = []
+    if perfil.punto_id is not None:
+        args.append(perfil.punto_id)
+        sql_borradores += (
+            " and exists (select 1 from traslado_comprobantes cc where cc.traslado_id = t.id and cc.punto_id = $1::uuid)"
+        )
+        sql_pendientes += " and c.punto_id = $1::uuid"
+    borradores = await pool.fetch(sql_borradores + " group by t.empresa_id", *args)
+    pendientes = await pool.fetch(sql_pendientes + " group by c.empresa_id", *args)
+
+    def por_empresa(filas: list[Any]) -> dict[str | None, int]:
+        return {_s(f["empresa_id"]): int(f["total"]) for f in filas}
+
+    b, p = por_empresa(borradores), por_empresa(pendientes)
+    return {
+        "empresas": [
+            {
+                "empresa_id": e["id"],
+                "nombre": e["nombre"],
+                "nit": e["nit"],
+                "borradores": b.get(e["id"], 0),
+                "pendientes": p.get(e["id"], 0),
+            }
+            for e in empresas
+        ],
+        "sin_empresa": {"borradores": b.get(None, 0), "pendientes": p.get(None, 0)},
+    }
 
 
 async def _comprobantes_de(pool, traslado_ids: list[str], perfil: PerfilTraslados) -> list[Any]:
@@ -634,6 +760,7 @@ async def listar_comprobantes(
     q: str | None,
     limit: int,
     offset: int,
+    empresa_id: str | None = None,
 ) -> dict:
     """Comprobantes (uno por fila) con filtros; un perfil limitado a un punto
     siempre queda acotado a ese punto. `q` busca por numero o nombre de archivo."""
@@ -644,6 +771,8 @@ async def listar_comprobantes(
         _filtros(condiciones, args, "c.punto_id = {n}::uuid", perfil.punto_id)
     if punto_id is not None:
         _filtros(condiciones, args, "c.punto_id = {n}::uuid", punto_id)
+    if empresa_id is not None:
+        _filtros(condiciones, args, "c.empresa_id = {n}::uuid", empresa_id)
     if estado is not None:
         _filtros(condiciones, args, "c.estado = {n}", estado)
     if tipo is not None:
@@ -654,10 +783,14 @@ async def listar_comprobantes(
             f"%{_escapar_like(q.strip())}%",
         )
     donde = (" where " + " and ".join(condiciones)) if condiciones else ""
-    desde = "from traslado_comprobantes c join traslados t on t.id = c.traslado_id join puntos p on p.id = c.punto_id"
+    desde = (
+        "from traslado_comprobantes c join traslados t on t.id = c.traslado_id join puntos p on p.id = c.punto_id "
+        "left join empresas e on e.id = c.empresa_id"
+    )
     filas = await pool.fetch(
         f"""
-        select c.*, p.nombre as punto_nombre, p.codigo as punto_codigo, t.archivo_nombre,
+        select c.*, p.nombre as punto_nombre, p.codigo as punto_codigo, e.nombre as empresa_nombre,
+               e.nit as empresa_nit, t.archivo_nombre,
                t.pdf_ruta as traslado_pdf_ruta, t.fecha as traslado_fecha, t.concepto as traslado_concepto
         {desde}{donde}
         order by c.creado_at desc, c.id
@@ -679,10 +812,12 @@ async def listar_traslados(
     q: str | None,
     limit: int,
     offset: int,
+    empresa_id: str | None = None,
 ) -> dict:
     """Traslados (padres) con sus comprobantes incrustados, sin los renglones
     del PDF. `punto_id` filtra por origen, destino o cualquiera de sus
-    comprobantes; un perfil de punto solo ve los traslados con comprobantes suyos."""
+    comprobantes; un perfil de punto solo ve los traslados con comprobantes suyos.
+    `empresa_id` filtra por empresa ("sin" = los que aun no la tienen)."""
     pool = await get_pool()
     condiciones: list[str] = []
     args: list[Any] = []
@@ -699,6 +834,10 @@ async def listar_traslados(
             "(select 1 from traslado_comprobantes cp where cp.traslado_id = t.id and cp.punto_id = {n}::uuid))",
             punto_id,
         )
+    if empresa_id == SIN_EMPRESA:
+        condiciones.append("t.empresa_id is null")
+    elif empresa_id is not None:
+        _filtros(condiciones, args, "t.empresa_id = {n}::uuid", empresa_id)
     if estado is not None:
         _filtros(condiciones, args, "t.estado = {n}", estado)
     if q and q.strip():
@@ -742,9 +881,10 @@ async def _recargar_traslado(perfil: PerfilTraslados, traslado_id: str) -> dict:
 
 async def editar_borrador(perfil: PerfilTraslados, traslado_id: str, cambios: dict) -> dict:
     """Completa o corrige un traslado en borrador. `cambios` solo trae las
-    claves a modificar (numero, origen_punto_id, destino_punto_id, fecha,
-    concepto); un valor None borra el dato. Recalcula las advertencias
-    bloqueantes con lo que quede."""
+    claves a modificar (numero, origen_punto_id, destino_punto_id, empresa_id,
+    fecha, concepto); un valor None borra el dato. Recalcula las advertencias
+    bloqueantes con lo que quede. La empresa solo se cambia mientras sea
+    borrador (una vez enviado queda fija, igual que origen y destino)."""
     _exigir_gestion(perfil)
     pool = await get_pool()
     async with pool.acquire() as conn:
@@ -759,6 +899,9 @@ async def editar_borrador(perfil: PerfilTraslados, traslado_id: str, cambios: di
                 if clave in cambios:
                     await _punto_activo(conn, cambios[clave], campo="punto de " + clave.split("_")[0])
                     asignaciones[clave] = cambios[clave]
+            if "empresa_id" in cambios:
+                await _empresa_activa(conn, cambios["empresa_id"])
+                asignaciones["empresa_id"] = cambios["empresa_id"]
             if "fecha" in cambios:
                 asignaciones["fecha"] = cambios["fecha"]
             if "concepto" in cambios:
@@ -767,12 +910,16 @@ async def editar_borrador(perfil: PerfilTraslados, traslado_id: str, cambios: di
             numero = asignaciones["numero"] if "numero" in asignaciones else fila["numero"]
             origen_id = asignaciones.get("origen_punto_id", _s(fila["origen_punto_id"]))
             destino_id = asignaciones.get("destino_punto_id", _s(fila["destino_punto_id"]))
+            empresa_id = asignaciones["empresa_id"] if "empresa_id" in asignaciones else _s(fila.get("empresa_id"))
             evaluacion = evaluar_traslado(
-                numero, await _punto_por_id(conn, origen_id), await _punto_por_id(conn, destino_id)
+                numero,
+                await _punto_por_id(conn, origen_id),
+                await _punto_por_id(conn, destino_id),
+                empresa=await _empresa_por_id(conn, empresa_id),
             )
             asignaciones["advertencias"] = fusionar_advertencias(list(fila["advertencias"] or []), evaluacion.bloqueantes)
             columnas = ", ".join(
-                f"{col} = ${i}" + ("::uuid" if col.endswith("_punto_id") else "")
+                f"{col} = ${i}" + ("::uuid" if col.endswith("_punto_id") or col == "empresa_id" else "")
                 + ("::jsonb" if col == "advertencias" else "")
                 for i, col in enumerate(asignaciones, start=2)
             )
@@ -807,10 +954,11 @@ async def enviar(perfil: PerfilTraslados, traslado_id: str) -> dict:
                     raise EstadoNoPermitido("Este traslado ya fue enviado")
                 origen = await _punto_por_id(conn, fila["origen_punto_id"])
                 destino = await _punto_por_id(conn, fila["destino_punto_id"])
-                evaluacion = evaluar_traslado(fila["numero"], origen, destino)
+                empresa = await _empresa_por_id(conn, fila.get("empresa_id"))
+                evaluacion = evaluar_traslado(fila["numero"], origen, destino, empresa=empresa)
                 if evaluacion.bloqueantes:
                     raise NoSePuedeEnviar(evaluacion.bloqueantes)
-                existente = await _buscar_existente(conn, fila["numero"], evaluacion.comprobantes)
+                existente = await _buscar_existente(conn, fila["numero"], evaluacion.comprobantes, empresa["id"])
                 if existente is not None:
                     raise ComprobanteDuplicado(
                         f"El comprobante de {existente['tipo']} {existente['numero']} de "
@@ -819,7 +967,9 @@ async def enviar(perfil: PerfilTraslados, traslado_id: str) -> dict:
                     )
                 for c in evaluacion.comprobantes:
                     comprobantes.append(
-                        await conn.fetchrow(_SQL_INSERTAR_COMPROBANTE, traslado_id, fila["numero"], c.tipo, c.punto_id)
+                        await conn.fetchrow(
+                            _SQL_INSERTAR_COMPROBANTE, traslado_id, fila["numero"], c.tipo, c.punto_id, empresa["id"]
+                        )
                     )
                 await conn.fetchrow(
                     """

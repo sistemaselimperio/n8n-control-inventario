@@ -13,10 +13,10 @@ import { MenuAcciones } from "./MenuAcciones";
 
 // Devueltos por corregir. Se comparte con la pagina (conteo del encabezado):
 // misma clave SWR, una sola peticion.
-export function useDevueltos(refreshInterval: number, activo = true) {
+export function useDevueltos(refreshInterval: number, activo = true, empresaId?: string | null) {
   return useSWR(
-    activo ? [CLAVE_TRASLADOS, "devueltos"] : null,
-    () => fetchComprobantes({ estado: "devuelto", limit: 100 }),
+    activo && empresaId ? [CLAVE_TRASLADOS, "devueltos", empresaId] : null,
+    () => fetchComprobantes({ estado: "devuelto", empresa_id: empresaId ?? undefined, limit: 100 }),
     { refreshInterval },
   );
 }
@@ -24,9 +24,10 @@ export function useDevueltos(refreshInterval: number, activo = true) {
 export function SeccionDevueltos({
   perfil,
   refreshInterval,
+  empresaId,
   ...manejadores
-}: { perfil: PerfilTraslados; refreshInterval: number } & ManejadoresComprobante) {
-  const { data, error, isLoading, mutate } = useDevueltos(refreshInterval);
+}: { perfil: PerfilTraslados; refreshInterval: number; empresaId: string } & ManejadoresComprobante) {
+  const { data, error, isLoading, mutate } = useDevueltos(refreshInterval, true, empresaId);
   const items: Comprobante[] = data?.items ?? [];
 
   return (

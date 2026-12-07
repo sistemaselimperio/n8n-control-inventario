@@ -63,6 +63,10 @@ async def _puntos(pool) -> tuple[str, str, str]:
     origen = await crear_punto(pool, "BVT — Bodega Ventas", "BVT")
     destino = await crear_punto(pool, "PDT — Puente de Tierra", "PDT")
     interna = await crear_punto(pool, "TB9 — Bodega Central", "TB9")
+    # El PDF de prueba trae el NIT 74439231-1: sin la empresa el traslado quedaria en borrador.
+    await pool.execute(
+        "insert into empresas (nombre, nit) values ('Fabian Paez', '74439231-1') on conflict (nit) do nothing"
+    )
     return origen, destino, interna
 
 
@@ -118,18 +122,25 @@ async def test_semilla_de_alias_no_pisa_un_punto_que_ya_existe(pg):
     assert filas["BV"]["es_interna"] is False and filas["BV"]["alias"] == []
 
 
-async def test_la_base_rechaza_un_comprobante_repetido(pg):
+async def test_la_base_rechaza_un_comprobante_repetido_en_la_misma_empresa(pg):
     origen, _, _ = await _puntos(pg)
+    empresa = await pg.fetchval("insert into empresas (nombre, nit) values ('E1', '111111-1') returning id")
+    otra = await pg.fetchval("insert into empresas (nombre, nit) values ('E2', '222222-2') returning id")
     for n in (1, 2):
         await pg.execute("insert into traslados (id, numero, creado_por) values (gen_random_uuid(), 'NPT-1', 'x')")
     traslados = [f["id"] for f in await pg.fetch("select id from traslados")]
-    insert = "insert into traslado_comprobantes (traslado_id, numero, tipo, punto_id) values ($1, 'NPT-1', 'salida', $2::uuid)"
-    await pg.execute(insert, traslados[0], origen)
+    insert = (
+        "insert into traslado_comprobantes (traslado_id, numero, tipo, punto_id, empresa_id) "
+        "values ($1, 'NPT-1', 'salida', $2::uuid, $3::uuid)"
+    )
+    await pg.execute(insert, traslados[0], origen, empresa)
     with pytest.raises(asyncpg.UniqueViolationError) as info:
-        await pg.execute(insert, traslados[1], origen)
-    assert info.value.constraint_name == "traslado_comprobantes_numero_punto_tipo_key"
-    # Mismo numero y tipo en OTRO punto si se permite.
-    await pg.execute(insert, traslados[1], await crear_punto(pg, "OTRO — X", "OTRO"))
+        await pg.execute(insert, traslados[1], origen, empresa)
+    assert info.value.constraint_name == "traslado_comprobantes_empresa_numero_punto_tipo_key"
+    # Mismo numero, punto y tipo en OTRA empresa si se permite (cada empresa tiene su numeracion).
+    await pg.execute(insert, traslados[1], origen, otra)
+    # Mismo numero y tipo en OTRO punto tambien.
+    await pg.execute(insert, traslados[1], await crear_punto(pg, "OTRO — X", "OTRO"), empresa)
 
 
 async def test_estados_invalidos_los_rechaza_la_base(pg):
@@ -324,8 +335,10 @@ async def test_reenviar_a_un_numero_que_ya_existe_es_409(pg, cliente):
     # Otro traslado con otro numero para el mismo punto de destino.
     destino = await pg.fetchval("select id from puntos where codigo = 'PDT'")
     otro = await pg.fetchval("insert into traslados (numero, creado_por) values ('NPT-9', 'x') returning id")
+    empresa = await pg.fetchval("select id from empresas where nit = '74439231-1'")
     await pg.execute(
-        "insert into traslado_comprobantes (traslado_id, numero, tipo, punto_id) values ($1, 'NPT-9', 'ingreso', $2)", otro, destino
+        "insert into traslado_comprobantes (traslado_id, numero, tipo, punto_id, empresa_id) "
+        "values ($1, 'NPT-9', 'ingreso', $2, $3)", otro, destino, empresa
     )
     res = await cliente.post(f"/traslados/comprobantes/{ids['ingreso']}/reenviar", headers=h_enc, data={"numero": "NPT-9"})
     assert res.status_code == 409

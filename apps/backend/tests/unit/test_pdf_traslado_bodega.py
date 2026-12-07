@@ -330,3 +330,32 @@ def test_numero_sin_guion_solo_vale_al_final_de_la_linea():
     texto = _TEXTO_NUMERO_SIN_GUION.replace("TB4 7278", "").replace("FINCA/ PEDRO", "LOTE 15 PEDRO")
     with pytest.raises(pdf.PdfTrasladoInvalido):
         pdf.parsear_traslado_bodega(texto)
+
+
+# --------------------------- NIT del encabezado ---------------------------
+
+
+def test_lee_el_nit_del_encabezado(borrador):
+    assert borrador["nit"] == "74439231-1"
+
+
+def test_lee_el_nit_en_las_variantes_del_encabezado():
+    assert pdf.parsear_traslado_bodega(_TEXTO_CON_COSTO)["nit"] == "74439231-1"
+    assert pdf.parsear_traslado_bodega(_TEXTO_SIN_PRECIO)["nit"] == "1053323036-5"
+    assert pdf.parsear_traslado_bodega(_TEXTO_CANTIDAD_PEGADA)["nit"] == "1053323036-5"
+    assert pdf.parsear_traslado_bodega(_TEXTO_NUMERO_SIN_GUION)["nit"] == "74439231-1"
+
+
+def test_el_nit_normaliza_espacios_y_puntos():
+    texto = _TEXTO_SIN_PRECIO.replace("Nit: 1053323036-5", "Nit:   1.053.323.036 - 5  ")
+    assert pdf.parsear_traslado_bodega(texto)["nit"] == "1053323036-5"
+
+
+def test_sin_nit_en_el_encabezado_devuelve_none():
+    texto = _TEXTO_SIN_PRECIO.replace("Nit: 1053323036-5", "")
+    assert pdf.parsear_traslado_bodega(texto)["nit"] is None
+
+
+def test_un_nit_fuera_del_encabezado_no_cuenta():
+    texto = _TEXTO_SIN_PRECIO.replace("Nit: 1053323036-5", "") + "\n Nit: 74439231-1\n"
+    assert pdf.parsear_traslado_bodega(texto)["nit"] is None

@@ -22,24 +22,28 @@ interface ErrorEnvio {
 
 // Borradores por enviar. Se comparte con la pagina (que muestra el conteo en
 // el encabezado): misma clave SWR, una sola peticion.
-export function useBorradores(refreshInterval: number, activo = true) {
-  return useSWR(activo ? [CLAVE_TRASLADOS, "borradores"] : null, () => fetchTraslados({ estado: "borrador", limit: 100 }), {
-    refreshInterval,
-  });
+export function useBorradores(refreshInterval: number, activo = true, empresaId?: string | null) {
+  return useSWR(
+    activo && empresaId ? [CLAVE_TRASLADOS, "borradores", empresaId] : null,
+    () => fetchTraslados({ estado: "borrador", empresa_id: empresaId ?? undefined, limit: 100 }),
+    { refreshInterval },
+  );
 }
 
 export function SeccionBorradores({
   refreshInterval,
+  empresaId,
   onEditar,
   onEliminar,
   onVerPdf,
 }: {
   refreshInterval: number;
+  empresaId: string;
   onEditar: (t: Traslado) => void;
   onEliminar: (t: Traslado) => void;
   onVerPdf: (t: Traslado) => void;
 }) {
-  const { data, error, isLoading, mutate } = useBorradores(refreshInterval);
+  const { data, error, isLoading, mutate } = useBorradores(refreshInterval, true, empresaId);
   const [enviando, setEnviando] = useState<string | null>(null);
   const [errores, setErrores] = useState<Record<string, ErrorEnvio>>({});
   const items = data?.items ?? [];
@@ -105,6 +109,11 @@ export function SeccionBorradores({
                 <p className="truncate text-[13px] text-muted" title={t.concepto ?? undefined}>
                   {origen} → {destino} · {t.fecha ?? "sin fecha"}
                 </p>
+                {!t.empresa && t.nit_pdf ? (
+                  <p className="text-xs text-muted">
+                    NIT leído en el PDF: <span className="cifra">{t.nit_pdf}</span>
+                  </p>
+                ) : null}
                 {t.advertencias.length > 0 ? (
                   <ul aria-label="Advertencias" className="mt-0.5 flex flex-col gap-0.5">
                     {t.advertencias.map((a) => (

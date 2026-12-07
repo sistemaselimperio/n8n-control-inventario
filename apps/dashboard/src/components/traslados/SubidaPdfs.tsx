@@ -6,12 +6,14 @@
 // mismo selector mediante `entradaRef`. Se
 // sube un archivo por solicitud (asi hay progreso real y un fallo no tumba a
 // los demas); el backend acepta hasta 20 PDF de 5 MB por carga. Al terminar se
-// lista el resultado de cada archivo: creado, borrador, duplicado o error.
+// lista el resultado de cada archivo (creado, borrador, duplicado o error) y la
+// empresa a la que fue, que el backend reconoce por el NIT de cada PDF: un lote
+// con PDF de las dos empresas se reparte solo.
 
 import { useRef, useState, type DragEvent, type RefObject } from "react";
 import { toast } from "sonner";
 import { subirTraslados, type ResultadoSubida } from "@/lib/api";
-import { revalidarTraslados } from "@/lib/traslados";
+import { etiquetaEmpresa, revalidarTraslados } from "@/lib/traslados";
 import { Pildora, type TonoPildora } from "@/components/ui";
 
 const MAX_ARCHIVOS = 20;
@@ -26,7 +28,7 @@ const ETIQUETA: Record<ResultadoSubida["resultado"], { texto: string; tono: Tono
   error: { texto: "Error", tono: "error" },
 };
 
-type Fila = Pick<ResultadoSubida, "archivo" | "resultado" | "detalle">;
+type Fila = Pick<ResultadoSubida, "archivo" | "resultado" | "detalle" | "empresa">;
 
 export function SubidaPdfs({
   onTerminado,
@@ -66,7 +68,9 @@ export function SubidaPdfs({
     for (const archivo of aSubir) {
       try {
         const { resultados } = await subirTraslados([archivo]);
-        acumuladas.push(...resultados.map(({ archivo: a, resultado, detalle }) => ({ archivo: a, resultado, detalle })));
+        acumuladas.push(
+          ...resultados.map(({ archivo: a, resultado, detalle, empresa }) => ({ archivo: a, resultado, detalle, empresa })),
+        );
       } catch (err) {
         acumuladas.push({
           archivo: archivo.name,
@@ -173,6 +177,11 @@ export function SubidaPdfs({
                 {f.archivo}
               </span>
               <Pildora tono={ETIQUETA[f.resultado].tono}>{ETIQUETA[f.resultado].texto}</Pildora>
+              {f.resultado !== "error" ? (
+                <span className="text-xs text-muted" title={f.empresa ? etiquetaEmpresa(f.empresa) : undefined}>
+                  {f.empresa ? f.empresa.nombre : "Sin empresa"}
+                </span>
+              ) : null}
               {f.detalle ? <span className="w-full text-xs text-muted sm:w-auto sm:max-w-[50%]">{f.detalle}</span> : null}
             </li>
           ))}

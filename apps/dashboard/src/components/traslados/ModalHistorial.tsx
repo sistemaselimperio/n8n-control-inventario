@@ -4,7 +4,7 @@
 
 import useSWR from "swr";
 import { fetchComprobante, type EventoHistorial } from "@/lib/api";
-import { CLAVE_TRASLADOS, fechaHora } from "@/lib/traslados";
+import { CLAVE_TRASLADOS, etiquetaEmpresa, fechaHora } from "@/lib/traslados";
 import { ErrorConReintento, SkeletonLinea } from "@/components/ui";
 import { ModalBase } from "./ModalBase";
 
@@ -69,6 +69,7 @@ export function ModalHistorial({
           <SkeletonLinea className="h-10 w-full" />
         </div>
       ) : null}
+      {data?.empresa ? <p className="text-sm text-soft">{`Empresa: ${etiquetaEmpresa(data.empresa)}`}</p> : null}
       {data && eventos.length === 0 ? <p className="text-sm text-muted">Sin eventos registrados todavía.</p> : null}
       {eventos.length > 0 ? (
         <ol className="relative flex flex-col gap-4 border-l border-line-strong pl-5">

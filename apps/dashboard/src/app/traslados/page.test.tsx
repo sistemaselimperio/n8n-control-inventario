@@ -8,6 +8,8 @@ import TrasladosPage from "./page";
 
 const api = vi.hoisted(() => ({
   fetchTrasladoPuntos: vi.fn(),
+  fetchEmpresasTraslado: vi.fn(),
+  fetchResumenEmpresas: vi.fn(),
   fetchComprobantes: vi.fn(),
   fetchComprobante: vi.fn(),
   fetchTraslados: vi.fn(),
@@ -119,6 +121,19 @@ const BORRADOR = {
   comprobantes: [],
 } as Traslado;
 
+// Sandra viene primero a proposito: la primera vez debe abrir "Fabian Paez".
+const EMPRESAS = [
+  { id: "e2", nombre: "Sandra Paez - Agroveterinaria", nit: "1053323036-5" },
+  { id: "e1", nombre: "Fabian Paez", nit: "74439231-1" },
+];
+const RESUMEN = {
+  empresas: [
+    { empresa_id: "e2", nombre: "Sandra Paez - Agroveterinaria", nit: "1053323036-5", borradores: 0, pendientes: 4 },
+    { empresa_id: "e1", nombre: "Fabian Paez", nit: "74439231-1", borradores: 2, pendientes: 5 },
+  ],
+  sin_empresa: { borradores: 0, pendientes: 0 },
+};
+
 const PUNTOS = [
   { id: "p1", nombre: "Punto Norte", codigo: "PN", es_interna: false },
   { id: "p2", nombre: "Bodega Central", codigo: "BC", es_interna: true },
@@ -157,7 +172,10 @@ beforeEach(() => {
   toast.success.mockReset();
   toast.error.mockReset();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  window.localStorage.clear();
   api.fetchTrasladoPuntos.mockResolvedValue(PUNTOS);
+  api.fetchEmpresasTraslado.mockResolvedValue(EMPRESAS);
+  api.fetchResumenEmpresas.mockResolvedValue(RESUMEN);
   api.fetchComprobantes.mockImplementation(async (f: { estado?: string; limit?: number }) => {
     if (f.limit === 1) return { total: 3, items: [] };
     if (f.estado === "devuelto") return { total: 1, items: [DEVUELTO] };
@@ -451,5 +469,100 @@ describe("encabezado de atencion y estados", () => {
       "aria-pressed",
       "true",
     );
+  });
+});
+
+describe("pestanas por empresa", () => {
+  const pestana = (nombre: RegExp | string) => screen.findByRole("tab", { name: nombre });
+
+  it("muestra una pestana por empresa con la cifra de borradores mas pendientes", async () => {
+    montar(ENCARGADA);
+    const fabian = await pestana(/^Fabian Paez/);
+    expect(within(fabian).getByText("7")).toBeInTheDocument();
+    const sandra = await pestana(/^Sandra Paez/);
+    expect(within(sandra).getByText("4")).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /Sin empresa/ })).toBeNull();
+  });
+
+  it("la primera vez abre Fabian Paez y todo se consulta filtrado por su empresa", async () => {
+    montar(ADMIN);
+    expect(await pestana(/^Fabian Paez/)).toHaveAttribute("aria-selected", "true");
+    await esperarFila("Comprobantes", "FV 100");
+    await waitFor(() => expect(api.fetchTraslados).toHaveBeenCalledWith(expect.objectContaining({ estado: "borrador", empresa_id: "e1" })));
+    for (const llamada of api.fetchComprobantes.mock.calls) expect(llamada[0]).toEqual(expect.objectContaining({ empresa_id: "e1" }));
+    for (const llamada of api.fetchTraslados.mock.calls) expect(llamada[0]).toEqual(expect.objectContaining({ empresa_id: "e1" }));
+    expect(api.fetchComprobantes).toHaveBeenCalledWith(expect.objectContaining({ estado: "devuelto", empresa_id: "e1" }));
+    expect(api.fetchComprobantes).toHaveBeenCalledWith(expect.objectContaining({ estado: "pendiente", limit: 1, empresa_id: "e1" }));
+  });
+
+  it("cambiar de pestana vuelve a consultar con la otra empresa y la recuerda", async () => {
+    montar(ADMIN);
+    await esperarFila("Comprobantes", "FV 100");
+    await userEvent.click(await pestana(/^Sandra Paez/));
+    expect(await pestana(/^Sandra Paez/)).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(api.fetchComprobantes).toHaveBeenCalledWith(expect.objectContaining({ empresa_id: "e2", limit: 50 })));
+    expect(api.fetchTraslados).toHaveBeenCalledWith(expect.objectContaining({ estado: "borrador", empresa_id: "e2" }));
+    expect(window.localStorage.getItem("traslados:empresa")).toBe("e2");
+  });
+
+  it("recuerda la ultima pestana de este navegador", async () => {
+    window.localStorage.setItem("traslados:empresa", "e2");
+    montar(ADMIN);
+    expect(await pestana(/^Sandra Paez/)).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(api.fetchComprobantes).toHaveBeenCalledWith(expect.objectContaining({ empresa_id: "e2" })));
+    expect(api.fetchComprobantes).not.toHaveBeenCalledWith(expect.objectContaining({ empresa_id: "e1" }));
+  });
+
+  it("una pestana guardada que ya no existe vuelve a Fabian Paez", async () => {
+    window.localStorage.setItem("traslados:empresa", "e9");
+    montar(ADMIN);
+    expect(await pestana(/^Fabian Paez/)).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("no consulta comprobantes hasta saber la empresa", async () => {
+    let liberar: (v: unknown) => void = () => {};
+    api.fetchEmpresasTraslado.mockReturnValue(new Promise((r) => (liberar = r)));
+    montar(ADMIN);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.fetchComprobantes).not.toHaveBeenCalled();
+    liberar(EMPRESAS);
+    await esperarFila("Comprobantes", "FV 100");
+  });
+
+  it("el encabezado cuenta solo lo de la empresa elegida", async () => {
+    api.fetchTraslados.mockResolvedValue({ total: 2, items: [BORRADOR] });
+    montar(ENCARGADA);
+    expect(await screen.findByText("2 borradores")).toBeInTheDocument();
+  });
+
+  it("los traslados con NIT desconocido aparecen en la pestana Sin empresa, solo con borradores", async () => {
+    api.fetchResumenEmpresas.mockResolvedValue({ ...RESUMEN, sin_empresa: { borradores: 1, pendientes: 0 } });
+    montar(ADMIN);
+    const sin = await pestana(/^Sin empresa/);
+    expect(within(sin).getByText("1")).toBeInTheDocument();
+    await esperarFila("Comprobantes", "FV 100");
+    api.fetchComprobantes.mockClear();
+    await userEvent.click(sin);
+    await waitFor(() => expect(api.fetchTraslados).toHaveBeenCalledWith(expect.objectContaining({ estado: "borrador", empresa_id: "sin" })));
+    // No hay comprobantes sin empresa: no se piden ni se muestra la tabla.
+    await new Promise((r) => setTimeout(r, 30));
+    expect(api.fetchComprobantes).not.toHaveBeenCalledWith(expect.objectContaining({ empresa_id: "sin" }));
+    expect(screen.queryByRole("table", { name: "Comprobantes" })).toBeNull();
+  });
+
+  it("un usuario de punto tambien ve las dos empresas", async () => {
+    montar(PUNTO);
+    expect(await pestana(/^Fabian Paez/)).toBeInTheDocument();
+    expect(await pestana(/^Sandra Paez/)).toBeInTheDocument();
+    expect(api.fetchResumenEmpresas).toHaveBeenCalled();
+  });
+
+  it("al editar un borrador se ofrece elegir la empresa", async () => {
+    montar(ADMIN);
+    const tarjeta = (await screen.findByText("borrador400.pdf")).closest("li") as HTMLElement;
+    await userEvent.click(within(tarjeta).getByRole("button", { name: "Editar" }));
+    const dialogo = screen.getByRole("dialog", { name: "Editar borrador" });
+    expect(within(dialogo).getByLabelText("Empresa")).toBeInTheDocument();
+    expect(within(dialogo).getByRole("option", { name: "Fabian Paez · NIT 74439231-1" })).toBeInTheDocument();
   });
 });

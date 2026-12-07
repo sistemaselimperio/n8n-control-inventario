@@ -645,6 +645,22 @@ export const actualizarReceptor = (
 // Borrado definitivo: los comprobantes ya firmados conservan nombre y cedula.
 export const eliminarReceptor = (id: string) => eliminarAdmin(`/receptores-punto/${encodeURIComponent(id)}`);
 
+// Empresas de los traslados (el NIT del PDF dice a cual pertenece cada uno).
+export interface EmpresaAdmin {
+  id: string;
+  nombre: string;
+  nit: string;
+  activo: boolean;
+  creado_at: string | null;
+}
+
+export const fetchEmpresasAdmin = () => adminFetch<EmpresaAdmin[]>("/empresas?incluir_inactivos=true");
+export const crearEmpresa = (datos: { nombre: string; nit: string }) =>
+  adminFetch<EmpresaAdmin>("/empresas", { method: "POST", body: datos });
+// No hay borrado: una empresa solo se desactiva.
+export const actualizarEmpresa = (id: string, cambios: { nombre?: string; nit?: string; activo?: boolean }) =>
+  adminFetch<EmpresaAdmin>(`/empresas/${encodeURIComponent(id)}`, { method: "PATCH", body: cambios });
+
 export const eliminarTipoDocumento = (codigo: string) =>
   eliminarAdmin(`/tipos-documento/${encodeURIComponent(codigo)}`);
 
@@ -735,6 +751,28 @@ export interface PuntoTraslado {
   es_interna: boolean;
 }
 
+// Empresa a la que pertenece un traslado (se reconoce por el NIT del PDF).
+export interface EmpresaTraslado {
+  id: string;
+  nombre: string;
+  nit: string;
+}
+
+// Conteo de una pestana de empresa: borradores por enviar + comprobantes pendientes.
+export interface ResumenEmpresa {
+  empresa_id: string;
+  nombre: string;
+  nit: string;
+  borradores: number;
+  pendientes: number;
+}
+
+export interface ResumenEmpresas {
+  empresas: ResumenEmpresa[];
+  // Borradores cuyo NIT no se reconocio: aun no tienen empresa.
+  sin_empresa: { borradores: number; pendientes: number };
+}
+
 export interface EventoHistorial {
   evento: string;
   actor: string | null;
@@ -753,6 +791,8 @@ export interface Comprobante {
   punto_id: string;
   punto_nombre: string | null;
   punto_codigo: string | null;
+  empresa_id?: string | null;
+  empresa?: EmpresaTraslado | null;
   estado: EstadoComprobante;
   responsable_usuario_id: string | null;
   responsable_nombre: string | null;
@@ -781,6 +821,10 @@ export interface Traslado {
   archivo_nombre: string | null;
   pdf_url: string | null;
   estado: EstadoTraslado;
+  empresa_id?: string | null;
+  empresa?: EmpresaTraslado | null;
+  // NIT tal como se leyo del PDF (sirve para ver por que no se reconocio la empresa).
+  nit_pdf?: string | null;
   advertencias: string[];
   fecha: string | null;
   concepto: string | null;
@@ -806,6 +850,8 @@ export interface ResultadoSubida {
   resultado: "creado" | "borrador" | "duplicado" | "error";
   detalle: string | null;
   traslado: Traslado | null;
+  // Empresa que reconocio el NIT del PDF; null si no se reconocio (queda en borrador).
+  empresa?: EmpresaTraslado | null;
   comprobante_existente?: Comprobante | null;
 }
 
@@ -859,6 +905,9 @@ const queryDe = (filtros: Record<string, string | number | undefined>) => {
 };
 
 export const fetchTrasladoPuntos = () => trasladosFetch<PuntoTraslado[]>("/traslados/puntos");
+export const fetchEmpresasTraslado = () => trasladosFetch<EmpresaTraslado[]>("/traslados/empresas");
+// Insignias de las pestanas de empresa (borradores + pendientes de cada una).
+export const fetchResumenEmpresas = () => trasladosFetch<ResumenEmpresas>("/traslados/resumen");
 
 export function subirTraslados(archivos: File[]) {
   const form = new FormData();
@@ -869,6 +918,8 @@ export function subirTraslados(archivos: File[]) {
 export const fetchTraslados = (filtros: {
   estado?: EstadoTraslado;
   punto_id?: string;
+  // Id de empresa, o "sin" para los traslados que aun no tienen empresa.
+  empresa_id?: string;
   q?: string;
   limit?: number;
   offset?: number;
@@ -876,6 +927,7 @@ export const fetchTraslados = (filtros: {
 
 export const fetchComprobantes = (filtros: {
   punto_id?: string;
+  empresa_id?: string;
   estado?: EstadoComprobante;
   tipo?: TipoComprobante;
   q?: string;
@@ -893,6 +945,7 @@ export const actualizarTraslado = (
     numero?: string | null;
     origen_punto_id?: string | null;
     destino_punto_id?: string | null;
+    empresa_id?: string | null;
     fecha?: string | null;
     concepto?: string | null;
   }

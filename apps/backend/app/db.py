@@ -772,9 +772,9 @@ create index if not exists idx_traslados_estado_creado on traslados (estado, cre
 
 -- Comprobante = lo que firma un punto: SALIDA para el punto de origen e
 -- INGRESO para el de destino (cada lado es independiente, sin orden). Un lado
--- interno no genera comprobante. El unico (numero, punto_id, tipo) es la
--- barrera real contra el mismo traslado cargado dos veces; unique (traslado_id,
--- tipo) garantiza a lo mas uno por lado. responsable_* es la ultima persona que
+-- interno no genera comprobante. El unico (empresa_id, numero, punto_id, tipo)
+-- (mas abajo, con las empresas) es la barrera real contra el mismo traslado
+-- cargado dos veces; unique (traslado_id, tipo) garantiza a lo mas uno por lado. responsable_* es la ultima persona que
 -- confirmo o devolvio (nombre y cedula copiados de su usuario).
 create table if not exists traslado_comprobantes (
     id uuid primary key default gen_random_uuid(),
@@ -800,8 +800,6 @@ alter table traslado_comprobantes add constraint traslado_comprobantes_tipo_chec
 alter table traslado_comprobantes drop constraint if exists traslado_comprobantes_estado_check;
 alter table traslado_comprobantes add constraint traslado_comprobantes_estado_check
     check (estado in ('pendiente', 'confirmado', 'devuelto'));
-create unique index if not exists traslado_comprobantes_numero_punto_tipo_key
-    on traslado_comprobantes (numero, punto_id, tipo);
 create unique index if not exists traslado_comprobantes_traslado_tipo_key
     on traslado_comprobantes (traslado_id, tipo);
 create index if not exists idx_traslado_comprobantes_punto_estado
@@ -826,6 +824,48 @@ create table if not exists receptores_punto (
 create index if not exists idx_receptores_punto_punto_activo on receptores_punto (punto_id, activo);
 alter table traslado_comprobantes
     add column if not exists receptor_id uuid references receptores_punto(id) on delete set null;
+
+-- Empresas: los traslados de un mismo punto llegan de dos empresas (el NIT del
+-- encabezado del PDF dice cual) y nunca deben mezclarse. Se administran desde
+-- /creador (solo se desactivan, nunca se borran). `traslados.empresa_id` es
+-- null mientras no se sepa la empresa (borrador con advertencia); el comprobante
+-- copia la empresa de su traslado al crearse (el traslado enviado ya no cambia) y
+-- con ella forma el unico anti-duplicado. `nit_pdf` es el NIT tal como se leyo.
+create table if not exists empresas (
+    id uuid primary key default gen_random_uuid(),
+    nombre text not null,
+    nit text not null unique,
+    activo boolean not null default true,
+    creado_at timestamptz not null default now()
+);
+alter table traslados add column if not exists nit_pdf text;
+alter table traslado_comprobantes
+    add column if not exists empresa_id uuid references empresas(id);
+
+-- La columna traslados.empresa_id, las dos empresas y el relleno de lo existente
+-- ocurren UNA sola vez, en el mismo bloque: si corrieran en cada arranque
+-- pisarian lo que despues se edite desde /creador. Los traslados anteriores
+-- quedan con la empresa del NIT 74439231-1 y sus comprobantes la heredan.
+do $$
+begin
+    if not exists (
+        select 1 from information_schema.columns
+        where table_schema = current_schema() and table_name = 'traslados' and column_name = 'empresa_id'
+    ) then
+        alter table traslados add column if not exists empresa_id uuid references empresas(id);
+        insert into empresas (nombre, nit)
+        values ('Fabian Paez', '74439231-1'), ('Sandra Paez - Agroveterinaria', '1053323036-5')
+        on conflict (nit) do nothing;
+        update traslados set empresa_id = (select id from empresas where nit = '74439231-1');
+        update traslado_comprobantes c set empresa_id = t.empresa_id
+        from traslados t where t.id = c.traslado_id;
+    end if;
+end $$;
+
+create index if not exists idx_traslados_empresa_estado on traslados (empresa_id, estado, creado_at desc);
+create unique index if not exists traslado_comprobantes_empresa_numero_punto_tipo_key
+    on traslado_comprobantes (empresa_id, numero, punto_id, tipo);
+drop index if exists traslado_comprobantes_numero_punto_tipo_key;
 
 -- Realtime de Supabase: sin esto el dashboard no recibe push de cambios,
 -- solo podria hacer polling. Falla silenciosamente (DO block) si ya estaban

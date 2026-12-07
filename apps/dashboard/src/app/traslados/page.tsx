@@ -9,11 +9,18 @@
 // permisos por perfil viven en lib/traslados.ts; el backend los vuelve a
 // verificar. Los datos se revalidan por Supabase Realtime y, de respaldo, por
 // el polling de SWR.
+//
+// Arriba van las pestanas por empresa (los traslados de una y otra no se
+// mezclan): borradores, devueltos, comprobantes y cifras se filtran por la
+// elegida, que se recuerda en este navegador. Los PDF cuyo NIT no se reconoce
+// quedan como borrador en la pestana "Sin empresa" hasta elegirles una.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import {
   fetchComprobantes,
+  fetchEmpresasTraslado,
+  fetchResumenEmpresas,
   fetchTrasladoPuntos,
   type Comprobante,
   type EstadoComprobante,
@@ -21,7 +28,15 @@ import {
   type TipoComprobante,
 } from "@/lib/api";
 import { useSesion } from "@/lib/SesionProvider";
-import { CLAVE_TRASLADOS, perfilTraslados, revalidarTraslados } from "@/lib/traslados";
+import {
+  CLAVE_TRASLADOS,
+  empresaInicial,
+  guardarEmpresa,
+  leerEmpresaGuardada,
+  perfilTraslados,
+  revalidarTraslados,
+  SIN_EMPRESA,
+} from "@/lib/traslados";
 import { useTrasladosEnVivo } from "@/lib/useTrasladosEnVivo";
 import { BuscadorBarra, PestanasConteo } from "@/components/filtros";
 import { IndicadorEnVivo } from "@/components/entregas/IndicadorEnVivo";
@@ -36,6 +51,7 @@ import {
   SkeletonLinea,
 } from "@/components/ui";
 import { etiquetaPuntoOpcion } from "@/lib/traslados";
+import { PestanasEmpresa } from "@/components/traslados/PestanasEmpresa";
 import { ResumenAtencion } from "@/components/traslados/ResumenAtencion";
 import { SeccionBorradores, useBorradores } from "@/components/traslados/SeccionBorradores";
 import { SeccionDevueltos, useDevueltos } from "@/components/traslados/SeccionDevueltos";
@@ -88,6 +104,11 @@ export default function TrasladosPage() {
   const [tipo, setTipo] = useState<TipoComprobante | "">("");
   const [limite, setLimite] = useState(TANDA);
   const [modal, setModal] = useState<Modal | null>(null);
+  // Pestana de empresa: la elegida en esta visita, o la guardada del navegador.
+  const [elegida, setElegida] = useState<string | null>(null);
+  // Lectura unica al montar (null en el servidor); el resultado visible depende
+  // de las empresas, que llegan despues, asi que no hay desajuste de hidratacion.
+  const [guardada] = useState<string | null>(() => leerEmpresaGuardada());
   // Entrada de archivos de SubidaPdfs: el boton "Subir PDF" del encabezado la abre.
   const entradaPdfRef = useRef<HTMLInputElement>(null);
 
@@ -97,7 +118,39 @@ export default function TrasladosPage() {
     () => fetchTrasladoPuntos(),
   );
 
+  const {
+    data: empresas,
+    error: errorEmpresas,
+    mutate: recargarEmpresas,
+  } = useSWR(perfil.acceso ? [CLAVE_TRASLADOS, "empresas"] : null, () => fetchEmpresasTraslado());
+  // Conteos de las insignias (borradores + pendientes de cada empresa).
+  const { data: resumen } = useSWR(perfil.acceso ? [CLAVE_TRASLADOS, "resumen"] : null, () => fetchResumenEmpresas(), {
+    refreshInterval,
+  });
+  const hayTrasladosSinEmpresa = (resumen?.sin_empresa.borradores ?? 0) > 0;
+  const empresaId = useMemo(
+    () =>
+      empresas
+        ? empresaInicial(
+            empresas,
+            [...empresas.map((e) => e.id), ...(hayTrasladosSinEmpresa || elegida === SIN_EMPRESA ? [SIN_EMPRESA] : [])],
+            elegida,
+            guardada,
+          )
+        : null,
+    [empresas, hayTrasladosSinEmpresa, elegida, guardada],
+  );
+  // En "Sin empresa" solo hay borradores: no existen comprobantes sin empresa.
+  const sinEmpresa = empresaId === SIN_EMPRESA;
+  const conComprobantes = Boolean(empresaId) && !sinEmpresa;
+  const elegirEmpresa = (valor: string) => {
+    setElegida(valor);
+    guardarEmpresa(valor);
+    setLimite(TANDA);
+  };
+
   const filtros = {
+    empresa_id: empresaId ?? undefined,
     punto_id: puntoId || undefined,
     estado: estado || undefined,
     tipo: tipo || undefined,
@@ -105,24 +158,29 @@ export default function TrasladosPage() {
     limit: limite,
   };
   const { data, error, isLoading, mutate } = useSWR(
-    perfil.acceso ? [CLAVE_TRASLADOS, "comprobantes", filtros] : null,
+    perfil.acceso && conComprobantes ? [CLAVE_TRASLADOS, "comprobantes", filtros] : null,
     () => fetchComprobantes(filtros),
     { refreshInterval, keepPreviousData: true },
   );
   // Pendientes de confirmar (sin filtros): cifra del encabezado.
   const { data: pendientes } = useSWR(
-    perfil.acceso ? [CLAVE_TRASLADOS, "pendientes"] : null,
-    () => fetchComprobantes({ estado: "pendiente", limit: 1 }),
+    perfil.acceso && conComprobantes ? [CLAVE_TRASLADOS, "pendientes", empresaId] : null,
+    () => fetchComprobantes({ estado: "pendiente", limit: 1, empresa_id: empresaId ?? undefined }),
     { refreshInterval },
   );
-  const { data: borradores } = useBorradores(refreshInterval, perfil.acceso && perfil.gestiona);
-  const { data: devueltos } = useDevueltos(refreshInterval, perfil.acceso && perfil.gestiona);
+  const { data: borradores } = useBorradores(refreshInterval, perfil.acceso && perfil.gestiona, empresaId);
+  const { data: devueltos } = useDevueltos(refreshInterval, perfil.acceso && perfil.gestiona && conComprobantes, empresaId);
   // Conteo de cada estado con el resto de filtros aplicados: peticiones de un
   // solo elemento (limit: 1), solo para leer el total. Cuelgan de CLAVE_TRASLADOS,
   // asi revalidarTraslados() las refresca junto con la lista.
-  const filtrosSinEstado = { punto_id: puntoId || undefined, tipo: tipo || undefined, q: q || undefined };
+  const filtrosSinEstado = {
+    empresa_id: empresaId ?? undefined,
+    punto_id: puntoId || undefined,
+    tipo: tipo || undefined,
+    q: q || undefined,
+  };
   const { data: conteos } = useSWR(
-    perfil.acceso ? [CLAVE_TRASLADOS, "conteos", filtrosSinEstado] : null,
+    perfil.acceso && conComprobantes ? [CLAVE_TRASLADOS, "conteos", filtrosSinEstado] : null,
     async () => {
       const totales = await Promise.all(
         ESTADOS.map((e) =>
@@ -146,6 +204,15 @@ export default function TrasladosPage() {
     );
   }
 
+  const opcionesEmpresa = [
+    ...(empresas ?? []).map((e) => {
+      const r = resumen?.empresas.find((x) => x.empresa_id === e.id);
+      return { valor: e.id, texto: e.nombre, conteo: r ? r.borradores + r.pendientes : undefined };
+    }),
+    ...(hayTrasladosSinEmpresa || sinEmpresa
+      ? [{ valor: SIN_EMPRESA, texto: "Sin empresa", conteo: resumen ? resumen.sin_empresa.borradores : undefined }]
+      : []),
+  ];
   const items = data?.items ?? [];
   const hayFiltros = Boolean(puntoId || estado || tipo || busqueda);
   const cerrar = () => setModal(null);
@@ -174,8 +241,8 @@ export default function TrasladosPage() {
               <ResumenAtencion
                 perfil={perfil}
                 borradores={borradores?.total}
-                devueltos={devueltos?.total}
-                pendientes={pendientes?.total}
+                devueltos={sinEmpresa ? 0 : devueltos?.total}
+                pendientes={sinEmpresa ? 0 : pendientes?.total}
               />
             </span>
             <IndicadorEnVivo enVivo={enVivo} />
@@ -190,23 +257,35 @@ export default function TrasladosPage() {
         }
       />
 
+      {errorEmpresas ? <ErrorConReintento mensaje={errorEmpresas.message} onReintentar={() => recargarEmpresas()} /> : null}
+      {empresas && empresas.length === 0 ? (
+        <EstadoVacio titulo="No hay empresas activas." ayuda="Un administrador puede crearlas en la sección de administración." />
+      ) : null}
+      {empresaId ? <PestanasEmpresa opciones={opcionesEmpresa} valor={empresaId} onCambio={elegirEmpresa} /> : null}
+
       {perfil.gestiona ? (
         <>
           <SubidaPdfs entradaRef={entradaPdfRef} />
           {/* Lo que necesita atencion: dos tarjetas lado a lado (en columna en el
               celular) que comparten el borde inferior. */}
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className={`grid gap-4 ${sinEmpresa ? "" : "lg:grid-cols-2"}`}>
+            {empresaId ? (
             <SeccionBorradores
               refreshInterval={refreshInterval}
+              empresaId={empresaId}
               onEditar={(t) => setModal({ tipo: "editar", traslado: t })}
               onEliminar={(t) => setModal({ tipo: "eliminar", trasladoId: t.id, numero: t.numero ?? t.archivo_nombre ?? "sin número" })}
               onVerPdf={(t) => verPdf(t.archivo_nombre ?? "Traslado", t.pdf_url)}
             />
-            <SeccionDevueltos perfil={perfil} refreshInterval={refreshInterval} {...manejadores} />
+            ) : null}
+            {conComprobantes && empresaId ? (
+              <SeccionDevueltos perfil={perfil} refreshInterval={refreshInterval} empresaId={empresaId} {...manejadores} />
+            ) : null}
           </div>
         </>
       ) : null}
 
+      {conComprobantes ? (
       <Panel conRelleno={false} titulo="Comprobantes" conteo={data ? String(data.total) : undefined}>
         <PestanasConteo
           etiqueta="Estado"
@@ -314,6 +393,7 @@ export default function TrasladosPage() {
           </div>
         ) : null}
       </Panel>
+      ) : null}
 
       {modal?.tipo === "visor" ? <ModalVisor titulo={modal.titulo} url={modal.url} tipo={modal.formato} onCerrar={cerrar} /> : null}
       {modal?.tipo === "historial" ? <ModalHistorial comprobanteId={modal.id} titulo={modal.titulo} onCerrar={cerrar} /> : null}
@@ -329,7 +409,7 @@ export default function TrasladosPage() {
         <ModalReenviar comprobante={modal.comprobante} puntos={puntos ?? []} onCerrar={cerrar} onHecho={hecho} />
       ) : null}
       {modal?.tipo === "editar" ? (
-        <ModalEditarBorrador traslado={modal.traslado} puntos={puntos ?? []} onCerrar={cerrar} onHecho={hecho} />
+        <ModalEditarBorrador traslado={modal.traslado} puntos={puntos ?? []} empresas={empresas ?? []} onCerrar={cerrar} onHecho={hecho} />
       ) : null}
       {modal?.tipo === "eliminar" ? (
         <ModalEliminarTraslado trasladoId={modal.trasladoId} numero={modal.numero} onCerrar={cerrar} onHecho={hecho} />

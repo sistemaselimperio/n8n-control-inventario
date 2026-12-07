@@ -29,6 +29,15 @@ TRASLADO = "44444444-4444-4444-4444-444444444444"
 COMP_SALIDA = "55555555-5555-5555-5555-555555555555"
 COMP_INGRESO = "66666666-6666-6666-6666-666666666666"
 
+FABIAN = "88888888-8888-8888-8888-888888888888"  # empresa NIT 74439231-1 (la del PDF de prueba)
+SANDRA = "99999999-9999-9999-9999-999999999999"  # empresa NIT 1053323036-5
+
+EMPRESAS = [
+    {"id": uuid.UUID(FABIAN), "nombre": "Fabian Paez", "nit": "74439231-1"},
+    {"id": uuid.UUID(SANDRA), "nombre": "Sandra Paez - Agroveterinaria", "nit": "1053323036-5"},
+]
+EMPRESA_FABIAN = {"id": FABIAN, "nombre": "Fabian Paez", "nit": "74439231-1"}
+
 PUNTOS = [
     {"id": uuid.UUID(BVT), "nombre": "BVT — Bodega Ventas", "codigo": "BVT", "es_interna": False},
     {"id": uuid.UUID(PDT), "nombre": "PDT — Puente de Tierra", "codigo": "PDT", "es_interna": False},
@@ -78,7 +87,7 @@ def texto_pdf(monkeypatch):
 def _insertar_traslado(*args):
     """Devuelve la fila 'insertada' con los argumentos recibidos."""
     (id_, numero, nombre, ruta, estado, advertencias, fecha, concepto, elaboro, origen_t, destino_t, items,
-     origen_id, destino_id, archivos, creado_por, enviado_at) = args
+     origen_id, destino_id, archivos, creado_por, enviado_at, empresa_id, nit_pdf) = args
     return {
         "id": uuid.UUID(id_), "numero": numero, "archivo_nombre": nombre, "pdf_ruta": ruta, "estado": estado,
         "advertencias": advertencias, "fecha": fecha, "concepto": concepto, "elaboro": elaboro,
@@ -87,11 +96,13 @@ def _insertar_traslado(*args):
         "destino_punto_id": None if destino_id is None else uuid.UUID(destino_id),
         "archivos": archivos, "creado_por": creado_por, "creado_at": datetime.now(UTC),
         "actualizado_at": datetime.now(UTC), "enviado_at": enviado_at,
+        "empresa_id": None if empresa_id is None else uuid.UUID(empresa_id), "nit_pdf": nit_pdf,
     }
 
 
-def _insertar_comprobante(traslado_id, numero, tipo, punto_id):
+def _insertar_comprobante(traslado_id, numero, tipo, punto_id, empresa_id=FABIAN):
     return {
+        "empresa_id": uuid.UUID(empresa_id),
         "id": uuid.uuid4(), "traslado_id": uuid.UUID(traslado_id), "numero": numero, "tipo": tipo,
         "punto_id": uuid.UUID(punto_id), "estado": "pendiente", "responsable_usuario_id": None,
         "responsable_nombre": None, "responsable_cedula": None, "firma_ruta": None, "observacion": None,
@@ -104,6 +115,7 @@ def _insertar_comprobante(traslado_id, numero, tipo, punto_id):
 def base(pool, conn, storage, texto_pdf):
     """Base lista para subir PDFs: puntos activos e inserts que devuelven lo insertado."""
     conn.responder("fetch", "from puntos where activo = true", PUNTOS)
+    conn.responder("fetch", "from empresas where activo = true", EMPRESAS)
     conn.responder("fetchrow", "any($2::text[])", None)
     conn.responder("fetchrow", "insert into traslados (", _insertar_traslado)
     conn.responder("fetchrow", "insert into traslado_comprobantes (", _insertar_comprobante)
@@ -225,7 +237,7 @@ async def test_pdf_ya_cargado_se_reporta_duplicado_sin_crear_nada(base, conn, st
 
 async def test_carrera_entre_dos_cargas_cae_en_duplicado_y_limpia_storage(base, conn, storage):
     conn._reglas = [x for x in conn._reglas if x[1] != "insert into traslados ("]
-    conn.responder("fetchrow", "insert into traslados (", violacion_unica("traslado_comprobantes_numero_punto_tipo_key"))
+    conn.responder("fetchrow", "insert into traslados (", violacion_unica("traslado_comprobantes_empresa_numero_punto_tipo_key"))
     existente = {
         "id": uuid.UUID(COMP_SALIDA), "traslado_id": uuid.UUID(TRASLADO), "numero": "NPT-1839", "tipo": "salida",
         "punto_id": uuid.UUID(BVT), "estado": "pendiente", "punto_nombre": "BVT — Bodega Ventas",
@@ -331,6 +343,7 @@ def _borrador(**extra) -> dict:
         "creado_por": "dashboard:ana", "creado_at": datetime.now(UTC), "actualizado_at": datetime.now(UTC), "enviado_at": None,
         "origen_nombre": "BVT — Bodega Ventas", "origen_codigo": "BVT", "origen_es_interna": False,
         "destino_nombre": None, "destino_codigo": None, "destino_es_interna": None,
+        "empresa_id": uuid.UUID(FABIAN), "empresa_nombre": "Fabian Paez", "empresa_nit": "74439231-1", "nit_pdf": "74439231-1",
     }
     fila.update(extra)
     return fila
@@ -340,6 +353,8 @@ def _guion_borrador(conn, fila=None, releido=None):
     conn.responder("fetchrow", "from traslados where id = $1::uuid for update", fila or _borrador())
     conn.responder("fetchrow", "from puntos where id = $1::uuid", lambda pid: next(
         (dict(p, activo=True) for p in PUNTOS if str(p["id"]) == pid), None))
+    conn.responder("fetchrow", "from empresas where id = $1::uuid", lambda eid: next(
+        (dict(e, activo=True) for e in EMPRESAS if str(e["id"]) == eid), None))
     conn.responder("fetchrow", "update traslados set", lambda *a: {**(fila or _borrador()), "actualizado_at": datetime.now(UTC)})
     conn.responder("fetchrow", "from traslados t", releido or fila or _borrador())
     conn.responder("fetch", "from traslado_comprobantes c", [])
@@ -438,7 +453,7 @@ async def test_enviar_con_carrera_en_la_base_es_duplicado(pool, conn, storage):
     completo = _borrador(numero="NPT-1839", destino_punto_id=uuid.UUID(PDT))
     _guion_borrador(conn, completo)
     conn.responder("fetchrow", "any($2::text[])", None)
-    conn.responder("fetchrow", "insert into traslado_comprobantes (", violacion_unica("traslado_comprobantes_numero_punto_tipo_key"))
+    conn.responder("fetchrow", "insert into traslado_comprobantes (", violacion_unica("traslado_comprobantes_empresa_numero_punto_tipo_key"))
     with pytest.raises(r.ComprobanteDuplicado):
         await svc.enviar(ENCARGADA, TRASLADO)
     assert "traslado_enviado" not in conn.eventos_log()
@@ -780,7 +795,7 @@ async def test_reenviar_no_puede_dejar_origen_y_destino_en_el_mismo_punto(pool, 
 async def test_reenviar_a_un_numero_ya_cargado_es_duplicado_y_limpia_el_pdf(pool, conn, storage):
     _guion_reenvio(conn)
     conn._reglas = [x for x in conn._reglas if x[1] != "update traslado_comprobantes set"]
-    conn.responder("fetchrow", "update traslado_comprobantes set", violacion_unica("traslado_comprobantes_numero_punto_tipo_key"))
+    conn.responder("fetchrow", "update traslado_comprobantes set", violacion_unica("traslado_comprobantes_empresa_numero_punto_tipo_key"))
     with pytest.raises(r.ComprobanteDuplicado):
         await svc.reenviar(ENCARGADA, COMP_SALIDA, numero="NPT-1", pdf=PDF, pdf_nombre="x.pdf")
     assert storage.borradas == [storage.subidas[0][0]]
@@ -929,3 +944,260 @@ async def test_asyncpg_no_se_traga_errores_ajenos(pool, conn, storage):
     conn.responder("fetchrow", "update traslado_comprobantes set", asyncpg.DataError("boom"))
     with pytest.raises(asyncpg.DataError):
         await svc.devolver(PUNTO_PDT, COMP_SALIDA, "motivo", receptor_id=RECEPTOR)
+
+
+# =====================================================================
+# Empresas: los traslados se separan por el NIT del PDF
+# =====================================================================
+
+NIT_SANDRA = "1053323036-5"
+
+
+async def test_el_pdf_se_asigna_a_la_empresa_de_su_nit(base):
+    res = await svc.procesar_pdf("a.pdf", PDF, ENCARGADA)
+    assert res["resultado"] == "creado"
+    assert res["empresa"] == EMPRESA_FABIAN
+    traslado = res["traslado"]
+    assert traslado["empresa_id"] == FABIAN and traslado["empresa"] == EMPRESA_FABIAN
+    assert traslado["nit_pdf"] == "74439231-1"
+    assert all(c["empresa"] == EMPRESA_FABIAN and c["empresa_id"] == FABIAN for c in traslado["comprobantes"])
+    (_, _, args) = base.sql_ejecutado("insert into traslados (")[0]
+    assert args[17] == FABIAN and args[18] == "74439231-1"
+    for (_, _, args_c) in base.sql_ejecutado("insert into traslado_comprobantes ("):
+        assert args_c[4] == FABIAN
+
+
+async def test_un_lote_mixto_se_separa_por_archivo_segun_el_nit(base, texto_pdf):
+    primero = await svc.procesar_pdf("fabian.pdf", PDF, ENCARGADA)
+    texto_pdf["texto"] = TEXTO.replace("74439231-1", NIT_SANDRA).replace("N PT - 1839", "N PT - 1840")
+    segundo = await svc.procesar_pdf("sandra.pdf", PDF, ENCARGADA)
+    assert primero["empresa"]["nombre"] == "Fabian Paez"
+    assert segundo["empresa"] == {"id": SANDRA, "nombre": "Sandra Paez - Agroveterinaria", "nit": NIT_SANDRA}
+    assert segundo["traslado"]["empresa_id"] == SANDRA
+
+
+async def test_un_nit_desconocido_deja_el_traslado_en_borrador_sin_comprobantes(base, texto_pdf):
+    texto_pdf["texto"] = TEXTO.replace("74439231-1", "900123456-7")
+    res = await svc.procesar_pdf("a.pdf", PDF, ENCARGADA)
+    assert res["resultado"] == "borrador" and res["empresa"] is None
+    traslado = res["traslado"]
+    assert traslado["empresa_id"] is None and traslado["empresa"] is None
+    assert traslado["nit_pdf"] == "900123456-7"
+    assert r.MSG_SIN_EMPRESA in traslado["advertencias"]
+    assert traslado["comprobantes"] == []
+    assert base.sql_ejecutado("insert into traslado_comprobantes (") == []
+    assert base.sql_ejecutado("any($2::text[])") == []  # sin empresa no se compara contra duplicados
+
+
+async def test_un_pdf_sin_nit_deja_el_traslado_en_borrador(base, texto_pdf):
+    texto_pdf["texto"] = TEXTO.replace("Nit: 74439231-1", "")
+    res = await svc.procesar_pdf("a.pdf", PDF, ENCARGADA)
+    assert res["resultado"] == "borrador" and res["traslado"]["nit_pdf"] is None
+    assert r.MSG_SIN_EMPRESA in res["traslado"]["advertencias"]
+
+
+async def test_una_empresa_desactivada_no_reconoce_el_nit(base, conn):
+    conn._reglas = [x for x in conn._reglas if x[1] != "from empresas where activo = true"]
+    conn.responder("fetch", "from empresas where activo = true", [EMPRESAS[1]])  # solo Sandra activa
+    res = await svc.procesar_pdf("a.pdf", PDF, ENCARGADA)
+    assert res["resultado"] == "borrador" and res["empresa"] is None
+    (_, sql, _) = base.sql_ejecutado("from empresas where activo = true")[0]
+    assert "nit" in sql
+
+
+async def test_el_duplicado_se_busca_dentro_de_la_empresa(base):
+    await svc.procesar_pdf("a.pdf", PDF, ENCARGADA)
+    (_, sql, args) = base.sql_ejecutado("any($2::text[])")[0]
+    assert "c.empresa_id = $3::uuid" in sql
+    assert args[0] == "NPT-1839" and args[2] == FABIAN
+
+
+async def test_la_carrera_del_unico_nuevo_cae_en_duplicado(base, conn, storage):
+    conn._reglas = [x for x in conn._reglas if x[1] not in ("insert into traslados (", "any($2::text[])")]
+    conn.responder("fetchrow", "insert into traslados (", violacion_unica("traslado_comprobantes_empresa_numero_punto_tipo_key"))
+    existente = {
+        "id": uuid.UUID(COMP_SALIDA), "traslado_id": uuid.UUID(TRASLADO), "numero": "NPT-1839", "tipo": "salida",
+        "punto_id": uuid.UUID(BVT), "estado": "pendiente", "punto_nombre": "BVT — Bodega Ventas",
+    }
+    conn.responder("fetchrow", "any($2::text[])", None, existente)
+    res = await svc.procesar_pdf("a.pdf", PDF, ENCARGADA)
+    assert res["resultado"] == "duplicado"
+
+
+# --------------------------- editar empresa ---------------------------
+
+
+async def test_editar_asigna_la_empresa_a_un_borrador_y_quita_la_advertencia(pool, conn, storage):
+    sin_empresa = _borrador(
+        empresa_id=None, empresa_nombre=None, empresa_nit=None, nit_pdf="900123456-7",
+        advertencias=["La suma no coincide", r.MSG_SIN_EMPRESA, r.MSG_SIN_NUMERO, r.MSG_SIN_DESTINO],
+    )
+    _guion_borrador(conn, sin_empresa)
+    await svc.editar_borrador(ENCARGADA, TRASLADO, {"numero": "NPT-1", "destino_punto_id": PDT, "empresa_id": SANDRA})
+    (_, sql, args) = conn.sql_ejecutado("update traslados set")[0]
+    assert "empresa_id = $4::uuid" in sql
+    assert SANDRA in args
+    advertencias = next(a for a in args if isinstance(a, list))
+    assert advertencias == ["La suma no coincide"]
+
+
+async def test_editar_con_empresa_null_la_borra_y_vuelve_la_advertencia(pool, conn, storage):
+    completo = _borrador(numero="NPT-1", destino_punto_id=uuid.UUID(PDT), advertencias=[])
+    _guion_borrador(conn, completo)
+    await svc.editar_borrador(ENCARGADA, TRASLADO, {"empresa_id": None})
+    (_, _, args) = conn.sql_ejecutado("update traslados set")[0]
+    assert r.MSG_SIN_EMPRESA in next(a for a in args if isinstance(a, list))
+
+
+async def test_editar_rechaza_una_empresa_inexistente_o_inactiva(pool, conn, storage):
+    _guion_borrador(conn)
+    with pytest.raises(r.DatoInvalido):
+        await svc.editar_borrador(ENCARGADA, TRASLADO, {"empresa_id": str(uuid.uuid4())})
+    conn._reglas = [x for x in conn._reglas if x[1] != "from empresas where id = $1::uuid"]
+    conn.responder("fetchrow", "from empresas where id = $1::uuid", {**EMPRESAS[1], "activo": False})
+    with pytest.raises(r.DatoInvalido):
+        await svc.editar_borrador(ENCARGADA, TRASLADO, {"empresa_id": SANDRA})
+    assert conn.sql_ejecutado("update traslados set") == []
+
+
+async def test_editar_sin_tocar_la_empresa_no_la_valida_de_nuevo(pool, conn, storage):
+    """Una empresa desactivada despues de crear el borrador no lo bloquea."""
+    _guion_borrador(conn)
+    conn._reglas = [x for x in conn._reglas if x[1] != "from empresas where id = $1::uuid"]
+    conn.responder("fetchrow", "from empresas where id = $1::uuid", {**EMPRESAS[0], "activo": False})
+    await svc.editar_borrador(ENCARGADA, TRASLADO, {"numero": "NPT-1"})
+    (_, _, args) = conn.sql_ejecutado("update traslados set")[0]
+    assert r.MSG_SIN_EMPRESA not in next(a for a in args if isinstance(a, list))
+
+
+async def test_la_empresa_de_un_traslado_enviado_no_se_cambia(pool, conn, storage):
+    _guion_borrador(conn, _borrador(estado="enviado"))
+    with pytest.raises(r.EstadoNoPermitido):
+        await svc.editar_borrador(ENCARGADA, TRASLADO, {"empresa_id": SANDRA})
+    assert conn.sql_ejecutado("update traslados set") == []
+
+
+# --------------------------- enviar ---------------------------
+
+
+async def test_enviar_sin_empresa_se_rechaza(pool, conn, storage):
+    _guion_borrador(
+        conn, _borrador(numero="NPT-1839", destino_punto_id=uuid.UUID(PDT), empresa_id=None, advertencias=[])
+    )
+    with pytest.raises(svc.NoSePuedeEnviar) as info:
+        await svc.enviar(ENCARGADA, TRASLADO)
+    assert info.value.advertencias == [r.MSG_SIN_EMPRESA]
+    assert conn.sql_ejecutado("insert into traslado_comprobantes (") == []
+
+
+async def test_enviar_busca_el_duplicado_en_la_empresa_y_la_copia_a_los_comprobantes(pool, conn, storage):
+    completo = _borrador(numero="NPT-1839", destino_punto_id=uuid.UUID(PDT), empresa_id=uuid.UUID(SANDRA))
+    enviado = {**completo, "estado": "enviado", "enviado_at": datetime.now(UTC)}
+    _guion_borrador(conn, completo, releido=enviado)
+    conn.responder("fetchrow", "insert into traslado_comprobantes (", _insertar_comprobante)
+    conn.responder("fetchrow", "any($2::text[])", None)
+    conn.responder("fetchrow", "update traslados", enviado)
+    await svc.enviar(ENCARGADA, TRASLADO)
+    (_, _, args) = conn.sql_ejecutado("any($2::text[])")[0]
+    assert args[2] == SANDRA
+    assert [c[2][4] for c in conn.sql_ejecutado("insert into traslado_comprobantes (")] == [SANDRA, SANDRA]
+
+
+# --------------------------- listados y conteos por empresa ---------------------------
+
+
+async def test_listar_traslados_filtra_por_empresa(pool, conn, storage):
+    conn.responder("fetchval", "count(*) from traslados t", 0)
+    conn.responder("fetch", "from traslados t", [])
+    await svc.listar_traslados(ENCARGADA, estado=None, punto_id=None, q=None, limit=50, offset=0, empresa_id=SANDRA)
+    (_, sql, args) = conn.sql_ejecutado("from traslados t")[0]
+    assert "t.empresa_id = $1::uuid" in sql and args[0] == SANDRA
+
+
+async def test_listar_traslados_sin_empresa_trae_los_que_no_la_tienen(pool, conn, storage):
+    conn.responder("fetchval", "count(*) from traslados t", 0)
+    conn.responder("fetch", "from traslados t", [])
+    await svc.listar_traslados(ENCARGADA, estado="borrador", punto_id=None, q=None, limit=50, offset=0, empresa_id="sin")
+    (_, sql, args) = conn.sql_ejecutado("from traslados t")[0]
+    assert "t.empresa_id is null" in sql and "sin" not in args
+
+
+async def test_listar_comprobantes_filtra_por_empresa(pool, conn, storage):
+    conn.responder("fetchval", "count(*) from traslado_comprobantes c", 0)
+    conn.responder("fetch", "from traslado_comprobantes c", [])
+    await svc.listar_comprobantes(
+        ENCARGADA, punto_id=None, estado=None, tipo=None, q=None, limit=10, offset=0, empresa_id=FABIAN
+    )
+    (_, sql, args) = conn.sql_ejecutado("from traslado_comprobantes c")[0]
+    assert "c.empresa_id = $1::uuid" in sql and args[0] == FABIAN
+    assert "left join empresas e on e.id = c.empresa_id" in sql
+
+
+async def test_sin_filtro_de_empresa_el_listado_trae_todas(pool, conn, storage):
+    conn.responder("fetchval", "count(*) from traslados t", 0)
+    conn.responder("fetch", "from traslados t", [])
+    await svc.listar_traslados(ENCARGADA, estado=None, punto_id=None, q=None, limit=50, offset=0)
+    (_, sql, _) = conn.sql_ejecutado("from traslados t")[0]
+    assert "empresa_id =" not in sql and "empresa_id is null" not in sql
+
+
+async def test_el_traslado_y_el_comprobante_listados_traen_la_empresa(pool, conn, storage):
+    conn.responder("fetchval", "count(*) from traslados t", 1)
+    conn.responder("fetch", "from traslados t", [_borrador(estado="enviado", numero="NPT-1839")])
+    comprobante = _comprobante(empresa_id=uuid.UUID(FABIAN), empresa_nombre="Fabian Paez", empresa_nit="74439231-1")
+    conn.responder("fetch", "from traslado_comprobantes c", [comprobante])
+    res = await svc.listar_traslados(ENCARGADA, estado=None, punto_id=None, q=None, limit=50, offset=0)
+    item = res["items"][0]
+    assert item["empresa"] == EMPRESA_FABIAN and item["empresa_id"] == FABIAN
+    assert item["comprobantes"][0]["empresa"] == EMPRESA_FABIAN
+
+
+async def test_un_traslado_sin_empresa_serializa_empresa_null(pool, conn, storage):
+    conn.responder("fetchval", "count(*) from traslados t", 1)
+    conn.responder(
+        "fetch", "from traslados t", [_borrador(empresa_id=None, empresa_nombre=None, empresa_nit=None)]
+    )
+    conn.responder("fetch", "from traslado_comprobantes c", [])
+    res = await svc.listar_traslados(ENCARGADA, estado=None, punto_id=None, q=None, limit=50, offset=0)
+    assert res["items"][0]["empresa"] is None and res["items"][0]["empresa_id"] is None
+
+
+async def test_el_resumen_cuenta_borradores_y_pendientes_por_empresa(pool, conn, storage):
+    conn.responder("fetch", "from empresas where activo = true", EMPRESAS)
+    conn.responder(
+        "fetch", "from traslados t where t.estado = 'borrador'",
+        [{"empresa_id": uuid.UUID(FABIAN), "total": 2}, {"empresa_id": None, "total": 1}],
+    )
+    conn.responder(
+        "fetch", "from traslado_comprobantes c where c.estado = 'pendiente'",
+        [{"empresa_id": uuid.UUID(FABIAN), "total": 5}, {"empresa_id": uuid.UUID(SANDRA), "total": 3}],
+    )
+    res = await svc.resumen_por_empresa(ENCARGADA)
+    assert res == {
+        "empresas": [
+            {"empresa_id": FABIAN, "nombre": "Fabian Paez", "nit": "74439231-1", "borradores": 2, "pendientes": 5},
+            {"empresa_id": SANDRA, "nombre": "Sandra Paez - Agroveterinaria", "nit": NIT_SANDRA,
+             "borradores": 0, "pendientes": 3},
+        ],
+        "sin_empresa": {"borradores": 1, "pendientes": 0},
+    }
+
+
+async def test_el_resumen_de_un_punto_solo_cuenta_lo_suyo(pool, conn, storage):
+    conn.responder("fetch", "from empresas where activo = true", EMPRESAS)
+    conn.responder("fetch", "from traslados t where t.estado = 'borrador'", [])
+    conn.responder("fetch", "from traslado_comprobantes c where c.estado = 'pendiente'", [])
+    await svc.resumen_por_empresa(PUNTO_PDT)
+    (_, sql_b, args_b) = conn.sql_ejecutado("from traslados t where t.estado = 'borrador'")[0]
+    (_, sql_p, args_p) = conn.sql_ejecutado("from traslado_comprobantes c where c.estado = 'pendiente'")[0]
+    assert "cc.punto_id = $1::uuid" in sql_b and args_b == (PDT,)
+    assert "c.punto_id = $1::uuid" in sql_p and args_p == (PDT,)
+
+
+async def test_empresas_para_traslados_lista_las_activas(pool, conn, storage):
+    conn.responder("fetch", "from empresas where activo = true", EMPRESAS)
+    for perfil in (ENCARGADA, PUNTO_PDT, LECTURA, ADMIN):
+        assert await svc.empresas_para_traslados(perfil) == [
+            {"id": FABIAN, "nombre": "Fabian Paez", "nit": "74439231-1"},
+            {"id": SANDRA, "nombre": "Sandra Paez - Agroveterinaria", "nit": NIT_SANDRA},
+        ]

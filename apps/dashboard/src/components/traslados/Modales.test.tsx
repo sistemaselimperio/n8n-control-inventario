@@ -305,6 +305,11 @@ describe("ModalReenviar", () => {
   });
 });
 
+const empresas = [
+  { id: "e1", nombre: "Fabian Paez", nit: "74439231-1" },
+  { id: "e2", nombre: "Sandra Paez - Agroveterinaria", nit: "1053323036-5" },
+];
+
 describe("ModalEditarBorrador", () => {
   const traslado = (parcial: Partial<Traslado> = {}): Traslado =>
     ({
@@ -316,6 +321,9 @@ describe("ModalEditarBorrador", () => {
       advertencias: [],
       fecha: "2026-11-02",
       concepto: "Traslado de mercancia",
+      empresa_id: "e1",
+      empresa: { id: "e1", nombre: "Fabian Paez", nit: "74439231-1" },
+      nit_pdf: "74439231-1",
       elaboro: null,
       origen_texto: "Bodega Central",
       destino_texto: "Punto Norte",
@@ -345,7 +353,7 @@ describe("ModalEditarBorrador", () => {
   it("guarda con PATCH y manda null en los campos vaciados", async () => {
     api.actualizarTraslado.mockResolvedValue(traslado());
     const onHecho = vi.fn();
-    render(<ModalEditarBorrador traslado={traslado()} puntos={puntos} onCerrar={() => {}} onHecho={onHecho} />);
+    render(<ModalEditarBorrador traslado={traslado()} puntos={puntos} empresas={empresas} onCerrar={() => {}} onHecho={onHecho} />);
     await userEvent.clear(screen.getByLabelText("Concepto"));
     await userEvent.selectOptions(screen.getByLabelText("Destino"), "p1");
     await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
@@ -354,12 +362,39 @@ describe("ModalEditarBorrador", () => {
         numero: "FV 7",
         origen_punto_id: "p2",
         destino_punto_id: "p1",
+        empresa_id: "e1",
         fecha: "2026-11-02",
         concepto: null,
       }),
     );
     expect(toast.success).toHaveBeenCalledWith("Borrador actualizado");
     expect(onHecho).toHaveBeenCalled();
+  });
+
+  it("ofrece la empresa con su NIT y la precarga", () => {
+    render(<ModalEditarBorrador traslado={traslado()} puntos={puntos} empresas={empresas} onCerrar={() => {}} onHecho={() => {}} />);
+    const selector = screen.getByLabelText("Empresa");
+    expect(selector).toHaveValue("e1");
+    expect(within(selector).getByRole("option", { name: "Sandra Paez - Agroveterinaria · NIT 1053323036-5" })).toBeInTheDocument();
+  });
+
+  it("si no se reconocio la empresa muestra el NIT leido y permite elegirla", async () => {
+    api.actualizarTraslado.mockResolvedValue(traslado());
+    const sin = traslado({ empresa_id: null, empresa: null, nit_pdf: "900123456-7" });
+    render(<ModalEditarBorrador traslado={sin} puntos={puntos} empresas={empresas} onCerrar={() => {}} onHecho={() => {}} />);
+    expect(screen.getByLabelText("Empresa")).toHaveValue("");
+    expect(screen.getByText("900123456-7")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Empresa"), "e2");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() => expect(api.actualizarTraslado).toHaveBeenCalledWith("t1", expect.objectContaining({ empresa_id: "e2" })));
+  });
+
+  it("una empresa sin asignar se envia como null", async () => {
+    api.actualizarTraslado.mockResolvedValue(traslado());
+    render(<ModalEditarBorrador traslado={traslado()} puntos={puntos} empresas={empresas} onCerrar={() => {}} onHecho={() => {}} />);
+    await userEvent.selectOptions(screen.getByLabelText("Empresa"), "");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() => expect(api.actualizarTraslado).toHaveBeenCalledWith("t1", expect.objectContaining({ empresa_id: null })));
   });
 
   it("un numero vacio se envia como null", async () => {
@@ -394,6 +429,14 @@ describe("ModalHistorial", () => {
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent("Ana");
     expect(items[1]).toHaveTextContent("Cantidad errada");
+  });
+
+  it("muestra la empresa y su NIT del comprobante", async () => {
+    api.fetchComprobante.mockResolvedValue(
+      comp({ empresa_id: "e1", empresa: { id: "e1", nombre: "Fabian Paez", nit: "74439231-1" }, historial: [] }),
+    );
+    montar();
+    expect(await screen.findByText("Empresa: Fabian Paez · NIT 74439231-1")).toBeInTheDocument();
   });
 
   it("muestra eventos reales del backend: nombre largo, actor con prefijo y detalle como objeto", async () => {

@@ -66,6 +66,19 @@ def _http(exc: Exception) -> HTTPException:
     return HTTPException(status_code=codigo, detail=str(exc))
 
 
+def _filtro_empresa(valor: str | None, *, admite_sin: bool) -> str | None:
+    """UUID de la empresa, o "sin" (traslados sin empresa) si se admite; 422 si no es ninguno."""
+    valor = _texto(valor)
+    if valor is None:
+        return None
+    if admite_sin and valor == servicio.SIN_EMPRESA:
+        return valor
+    try:
+        return str(UUID(valor))
+    except ValueError:
+        raise HTTPException(status_code=422, detail="La empresa indicada no es válida") from None
+
+
 def _texto(valor: str | None) -> str | None:
     valor = (valor or "").strip()
     return valor or None
@@ -89,6 +102,21 @@ async def puntos(perfil: PerfilTraslados = Depends(perfil_traslados)) -> list[di
     return await servicio.puntos_para_traslados(perfil)
 
 
+@router.get("/empresas")
+async def empresas(perfil: PerfilTraslados = Depends(perfil_traslados)) -> list[dict]:
+    """Empresas activas para las pestanas y selectores: [{id, nombre, nit}].
+    Todos los perfiles ven las dos (no hay permisos por empresa)."""
+    return await servicio.empresas_para_traslados(perfil)
+
+
+@router.get("/resumen")
+async def resumen(perfil: PerfilTraslados = Depends(perfil_traslados)) -> dict:
+    """Conteos para las insignias de las pestanas: {empresas: [{empresa_id,
+    nombre, nit, borradores, pendientes}], sin_empresa: {borradores,
+    pendientes}}. Un perfil de punto solo cuenta lo suyo."""
+    return await servicio.resumen_por_empresa(perfil)
+
+
 @router.get("/puntos/{punto_id}/receptores")
 async def receptores_del_punto(punto_id: UUID, perfil: PerfilTraslados = Depends(perfil_traslados)) -> list[dict]:
     """Receptores activos del punto para el modal de confirmar/devolver:
@@ -107,10 +135,12 @@ async def listar_comprobantes(
     q: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    empresa_id: str | None = None,
     perfil: PerfilTraslados = Depends(perfil_traslados),
 ) -> dict:
     """Comprobantes (uno por fila), nuevos primero: {total, items}. `q` busca por
-    numero o nombre de archivo. Un perfil limitado a un punto solo ve el suyo."""
+    numero o nombre de archivo; `empresa_id` filtra por empresa. Un perfil
+    limitado a un punto solo ve el suyo."""
     return await servicio.listar_comprobantes(
         perfil,
         punto_id=None if punto_id is None else str(punto_id),
@@ -119,6 +149,7 @@ async def listar_comprobantes(
         q=_texto(q),
         limit=limit,
         offset=offset,
+        empresa_id=_filtro_empresa(empresa_id, admite_sin=False),
     )
 
 
@@ -138,9 +169,11 @@ async def listar_traslados(
     q: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    empresa_id: str | None = None,
     perfil: PerfilTraslados = Depends(perfil_traslados),
 ) -> dict:
-    """Traslados (uno por PDF) con sus comprobantes incrustados: {total, items}."""
+    """Traslados (uno por PDF) con sus comprobantes incrustados: {total, items}.
+    `empresa_id` filtra por empresa ("sin" = los que aun no tienen empresa)."""
     return await servicio.listar_traslados(
         perfil,
         estado=estado,
@@ -148,6 +181,7 @@ async def listar_traslados(
         q=_texto(q),
         limit=limit,
         offset=offset,
+        empresa_id=_filtro_empresa(empresa_id, admite_sin=True),
     )
 
 
@@ -163,8 +197,10 @@ async def subir(
 ) -> dict:
     """Sube uno o varios PDFs "TRASLADO ENTRE BODEGAS" (campo multipart
     `archivos`, repetido). Responde 200 con {resultados: [{archivo, resultado:
-    creado|borrador|duplicado|error, detalle, traslado, comprobante_existente?}]}:
-    un archivo malo no afecta a los demas."""
+    creado|borrador|duplicado|error, detalle, traslado, empresa?,
+    comprobante_existente?}]}: cada PDF va a la empresa de su NIT (`empresa`:
+    {id, nombre, nit}, o null si no se reconocio y queda en borrador); un
+    archivo malo no afecta a los demas."""
     if len(archivos) > MAX_ARCHIVOS_POR_PETICION:
         raise HTTPException(status_code=413, detail=f"Máximo {MAX_ARCHIVOS_POR_PETICION} archivos por envío")
     leidos = [(a.filename or "traslado.pdf", await _leer(a, MAX_BYTES_PDF)) for a in archivos]

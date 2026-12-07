@@ -97,6 +97,9 @@ _ITEM = re.compile(
 # Linea que solo trae el empaque de un renglon con la cantidad pegada ("JERINGA").
 _EMPAQUE_SUELTO = re.compile(r"^\s+([A-Za-z]+)\s*$")
 _TOTAL = re.compile(r"Totales\s+([\d,]*\d(?:\.\d+)?)")
+# NIT de la empresa que emite el traslado, en el encabezado ("Nit: 74439231-1"):
+# digitos (a veces con puntos) y digito de verificacion tras el guion.
+_NIT = re.compile(r"\bNit:?\s*(\d[\d.]*)\s*-\s*(\d)\b", re.IGNORECASE)
 
 
 def _numero(valor: float) -> int | float:
@@ -161,8 +164,19 @@ def _leer_numero(encabezado: list[str], patron: re.Pattern) -> str | None:
     return None
 
 
+def _leer_nit(encabezado: list[str]) -> str | None:
+    """NIT del encabezado como "<digitos>-<verificacion>" (sin puntos ni
+    espacios), o None si el encabezado no trae uno."""
+    for linea in encabezado:
+        coincidencia = _NIT.search(linea)
+        if coincidencia:
+            return f"{coincidencia.group(1).replace('.', '')}-{coincidencia.group(2)}"
+    return None
+
+
 def parsear_traslado_bodega(texto: str) -> dict:
     """Borrador del traslado a partir del texto del PDF: `numero` ("NPT-1839"),
+    `nit` (el de la empresa, del encabezado; None si no aparece),
     `fecha` (ISO), `concepto`, `origen`, `destino_texto`, `elaboro`,
     `total_documento`, `items` ({referencia, detalle, empaque, cantidad,
     precio}) y `advertencias` (lo que no se pudo leer o no cuadra). Lanza
@@ -241,6 +255,7 @@ def parsear_traslado_bodega(texto: str) -> dict:
 
     return {
         "numero": numero,
+        "nit": _leer_nit(encabezado),
         "fecha": fecha,
         "concepto": concepto,
         "origen": origen,

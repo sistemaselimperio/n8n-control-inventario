@@ -301,3 +301,49 @@ def test_editar_distingue_no_enviado_de_null():
 def test_editar_valida_uuid_de_puntos():
     with pytest.raises(ValueError):
         TrasladoEditar(origen_punto_id="no-uuid")
+
+
+# --------------------------- empresa ---------------------------
+
+FABIAN = {"id": "e1", "nombre": "Fabian Paez", "nit": "74439231-1"}
+SANDRA = {"id": "e2", "nombre": "Sandra Paez - Agroveterinaria", "nit": "1053323036-5"}
+
+
+@pytest.mark.parametrize(
+    "nit, esperada",
+    [
+        ("74439231-1", FABIAN),
+        (" 74439231 - 1 ", FABIAN),
+        ("74.439.231-1", FABIAN),
+        ("1053323036-5", SANDRA),
+        ("1.053.323.036-5", SANDRA),
+        ("74439231-2", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_resolver_empresa_por_nit_normalizado(nit, esperada):
+    assert r.resolver_empresa(nit, [FABIAN, SANDRA]) == esperada
+
+
+def test_resolver_empresa_compara_tambien_el_nit_guardado_sin_puntos_ni_espacios():
+    guardada = {**FABIAN, "nit": "74.439.231-1"}
+    assert r.resolver_empresa("74439231-1", [guardada]) == guardada
+
+
+def test_sin_empresa_es_bloqueante_solo_cuando_se_evalua():
+    assert r.evaluar_traslado("NPT-1", SFC_P, CFC_P).bloqueantes == []  # no se evalua si no se indica
+    assert r.evaluar_traslado("NPT-1", SFC_P, CFC_P, empresa=FABIAN).bloqueantes == []
+    ev = r.evaluar_traslado("NPT-1", SFC_P, CFC_P, empresa=None)
+    assert ev.bloqueantes == [r.MSG_SIN_EMPRESA] and ev.comprobantes == []
+
+
+def test_sin_empresa_se_suma_a_los_demas_bloqueantes():
+    todo = r.evaluar_traslado(None, None, None, empresa=None)
+    assert todo.bloqueantes == [r.MSG_SIN_NUMERO, r.MSG_SIN_ORIGEN, r.MSG_SIN_DESTINO, r.MSG_SIN_EMPRESA]
+
+
+def test_la_advertencia_sin_empresa_se_recalcula_como_las_demas():
+    previas = ["La suma no coincide", r.MSG_SIN_EMPRESA]
+    assert r.fusionar_advertencias(previas, []) == ["La suma no coincide"]
+    assert r.fusionar_advertencias(["La suma no coincide"], [r.MSG_SIN_EMPRESA]) == ["La suma no coincide", r.MSG_SIN_EMPRESA]
