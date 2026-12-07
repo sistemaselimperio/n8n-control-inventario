@@ -28,7 +28,7 @@ from app.models.traslado_punto import (
     normalizar_numero_syscafe,
 )
 from app.services import borrado_admin
-from app.services.puntos_alias import validar_alias
+from app.services.puntos_alias import validar_alias, validar_edicion_punto, validar_nombre
 from app.services.permisos_dashboard import ActorDashboard, autorizar_admin, requiere_admin, requiere_supervisor_area
 from app.services.auth_pin import generar_sal, hashear_pin, verificar_pin
 from app.services.talonarios import (
@@ -133,6 +133,7 @@ async def crear_punto(payload: PuntoCrear) -> dict:
     desde la pantalla /creador del dashboard, desde aca o desde
     scripts/crear_punto.py."""
     try:
+        await validar_nombre(payload.nombre, None, None)
         alias = await validar_alias(payload.alias, None)
     except DatoInvalido as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -228,8 +229,7 @@ async def resetear_pin_usuario_punto(usuario_id: UUID, payload: PinNuevo) -> dic
 async def actualizar_punto(punto_id: UUID, payload: PuntoActualizar) -> dict:
     cambios = payload.model_dump(exclude_none=True)
     try:
-        if "alias" in cambios:
-            cambios["alias"] = await validar_alias(cambios["alias"], str(punto_id))
+        cambios = await validar_edicion_punto(str(punto_id), cambios)
         return await actualizar_fila("puntos", str(punto_id), cambios)
     except RegistroNoEncontrado as exc:
         raise HTTPException(status_code=404, detail="Punto no encontrado") from exc

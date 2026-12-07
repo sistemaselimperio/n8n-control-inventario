@@ -158,6 +158,88 @@ async def test_crear_punto_con_alias_de_otro_punto_responde_409(cliente, pool, c
     assert conn.sql_ejecutado("insert into puntos") == []
 
 
+async def test_crear_punto_con_nombre_igual_al_alias_de_otro_punto_responde_409(cliente, pool, conn):
+    conn.responder("fetch", "alias from puntos where activo", OTROS_PUNTOS)
+    res = await cliente.post("/puntos", json={"nombre": "Bodega Central"}, headers=_sesion(conn))
+    assert res.status_code == 409 and "BV — Bodega Ventas" in res.json()["detail"]
+    assert conn.sql_ejecutado("insert into puntos") == []
+
+
+# ------------- nombre y reactivacion (PATCH /puntos/{id}) -------------
+# Un nombre tambien resuelve el texto del PDF: si coincide con el nombre o con
+# un alias de otro punto activo, los traslados de esa bodega quedan en borrador
+# por ambiguos (paso con TBE y el alias "Bodega Agroquímicos Estación" de BV).
+
+CON_ALIAS_AGRO = [
+    {"nombre": "BV — Bodega Ventas", "codigo": "BV", "alias": ["Principal", "Bodega Agroquímicos Estación"]},
+]
+
+
+def _fila_actual(nombre="TBE — Agroquimicos Polo Sur", codigo="TBE", alias=None, activo=True) -> dict:
+    return {"nombre": nombre, "codigo": codigo, "alias": alias or [], "activo": activo}
+
+
+async def test_renombrar_con_el_alias_de_otro_punto_responde_409(cliente, pool, conn):
+    conn.responder("fetchrow", "from puntos where id", _fila_actual())
+    conn.responder("fetch", "alias from puntos where activo", CON_ALIAS_AGRO)
+    res = await cliente.patch(
+        f"/puntos/{PUNTO}", json={"nombre": "TBE — Agroquimicos Estacion", "alias": []}, headers=_sesion(conn)
+    )
+    assert res.status_code == 409 and "BV — Bodega Ventas" in res.json()["detail"]
+    assert conn.sql_ejecutado("update puntos set") == []
+
+
+async def test_renombrar_con_el_nombre_de_otro_punto_responde_409(cliente, pool, conn):
+    conn.responder("fetchrow", "from puntos where id", _fila_actual(nombre="Viejo", codigo=None))
+    conn.responder("fetch", "alias from puntos where activo", OTROS_PUNTOS)
+    res = await cliente.patch(f"/puntos/{PUNTO}", json={"nombre": "Bodega Samacá"}, headers=_sesion(conn))
+    assert res.status_code == 409 and "SFC — Samacá" in res.json()["detail"]
+    assert conn.sql_ejecutado("update puntos set") == []
+
+
+async def test_renombrar_con_un_nombre_libre_guarda_y_excluye_al_propio_punto(cliente, pool, conn):
+    conn.responder("fetchrow", "from puntos where id", _fila_actual())
+    conn.responder("fetch", "alias from puntos where activo", CON_ALIAS_AGRO)
+    conn.responder("fetchrow", "update puntos set", _fila_actualizada([]))
+    res = await cliente.patch(f"/puntos/{PUNTO}", json={"nombre": "TBE — Agro Norte"}, headers=_sesion(conn))
+    assert res.status_code == 200
+    (_, _, args) = conn.sql_ejecutado("alias from puntos where activo")[0]
+    assert args == (PUNTO,)
+
+
+async def test_reactivar_un_punto_cuyo_alias_ya_usa_otro_responde_409(cliente, pool, conn):
+    conn.responder("fetchrow", "from puntos where id", _fila_actual(nombre="Viejo", codigo=None, alias=["Principal"], activo=False))
+    conn.responder("fetch", "alias from puntos where activo", OTROS_PUNTOS)
+    res = await cliente.patch(f"/puntos/{PUNTO}", json={"activo": True}, headers=_sesion(conn))
+    assert res.status_code == 409 and "BV — Bodega Ventas" in res.json()["detail"]
+    assert conn.sql_ejecutado("update puntos set") == []
+
+
+async def test_reactivar_un_punto_cuyo_nombre_ya_usa_otro_responde_409(cliente, pool, conn):
+    conn.responder("fetchrow", "from puntos where id", _fila_actual(nombre="Bodega Central", codigo=None, activo=False))
+    conn.responder("fetch", "alias from puntos where activo", OTROS_PUNTOS)
+    res = await cliente.patch(f"/puntos/{PUNTO}", json={"activo": True}, headers=_sesion(conn))
+    assert res.status_code == 409
+    assert conn.sql_ejecutado("update puntos set") == []
+
+
+async def test_renombrar_un_punto_que_queda_inactivo_no_valida(cliente, pool, conn):
+    conn.responder("fetchrow", "from puntos where id", _fila_actual(activo=True))
+    conn.responder("fetch", "alias from puntos where activo", CON_ALIAS_AGRO)
+    conn.responder("fetchrow", "update puntos set", _fila_actualizada([]))
+    res = await cliente.patch(
+        f"/puntos/{PUNTO}", json={"nombre": "Agroquímicos Estación", "activo": False}, headers=_sesion(conn)
+    )
+    assert res.status_code == 200
+    assert conn.sql_ejecutado("alias from puntos where activo") == []
+
+
+async def test_renombrar_un_punto_que_no_existe_responde_404(cliente, pool, conn):
+    res = await cliente.patch(f"/puntos/{PUNTO}", json={"nombre": "Otro"}, headers=_sesion(conn))
+    assert res.status_code == 404
+    assert conn.sql_ejecutado("update puntos set") == []
+
+
 # --------------------------- listado de administracion ---------------------------
 
 
