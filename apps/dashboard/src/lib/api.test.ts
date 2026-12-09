@@ -733,6 +733,10 @@ describe("traslados", () => {
     cuerpo = ultimaLlamada(f).init.body as FormData;
     expect((cuerpo.get("archivo") as File).name).toBe("n.pdf");
     expect(cuerpo.has("numero")).toBe(false);
+    expect(cuerpo.has("nota")).toBe(false);
+    await api.reenviarComprobante("c1", { nota: "Corregido" });
+    cuerpo = ultimaLlamada(f).init.body as FormData;
+    expect(cuerpo.get("nota")).toBe("Corregido");
   });
 
   it("un 401 con sesion expira la sesion tambien en traslados", async () => {

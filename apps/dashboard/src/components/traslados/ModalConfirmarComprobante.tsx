@@ -54,6 +54,11 @@ export function ModalConfirmarComprobante({
 
   return (
     <ModalBase etiqueta="Confirmar recepción" titulo={`Confirmar ${comprobante.numero}`} onCerrar={onCerrar}>
+      {comprobante.nota_reenvio ? (
+        <p className="rounded-md border border-line bg-surface-2 px-3 py-2 text-sm text-soft">
+          Observación de la corrección: {comprobante.nota_reenvio}
+        </p>
+      ) : null}
       <SelectorReceptor puntoId={comprobante.punto_id} valor={receptor} onCambio={setReceptor} />
 
       <FirmaCanvas ref={firmaRef} onCambio={setHayTrazo} />

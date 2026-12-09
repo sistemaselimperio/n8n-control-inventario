@@ -794,6 +794,10 @@ create table if not exists traslado_comprobantes (
     actualizado_at timestamptz not null default now()
 );
 
+-- Observación opcional de la encargada al corregir y reenviar un devuelto: el punto
+-- la ve cuando el comprobante vuelve a pendiente. No se borra al confirmar ni al
+-- devolver (queda como historial de la última corrección); un reenvío sin nota la limpia.
+alter table traslado_comprobantes add column if not exists nota_reenvio text;
 alter table traslado_comprobantes drop constraint if exists traslado_comprobantes_tipo_check;
 alter table traslado_comprobantes add constraint traslado_comprobantes_tipo_check
     check (tipo in ('salida', 'ingreso'));

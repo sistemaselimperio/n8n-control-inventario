@@ -48,6 +48,11 @@ export function ModalDevolver({
       <p className="text-sm text-muted">
         La encargada recibirá el comprobante en la bandeja de devueltos para corregirlo y reenviarlo.
       </p>
+      {comprobante.nota_reenvio ? (
+        <p className="rounded-md border border-line bg-surface-2 px-3 py-2 text-sm text-soft">
+          Observación de la corrección: {comprobante.nota_reenvio}
+        </p>
+      ) : null}
       {pideReceptor ? (
         <SelectorReceptor puntoId={comprobante.punto_id} valor={receptor} onCambio={setReceptor} />
       ) : null}

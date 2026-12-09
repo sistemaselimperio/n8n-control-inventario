@@ -802,6 +802,8 @@ export interface Comprobante {
   firma_url: string | null;
   observacion: string | null;
   motivo_devolucion: string | null;
+  // Observación de la encargada al corregir y reenviar; el punto la ve al recibirlo.
+  nota_reenvio: string | null;
   resuelto_at: string | null;
   creado_at: string;
   actualizado_at: string;
@@ -989,8 +991,9 @@ export const devolverComprobante = (id: string, motivo: string, quien?: QuienRec
     json: { motivo, ...quien },
   });
 
-export function reenviarComprobante(id: string, datos: { numero?: string; punto_id?: string; archivo?: File }) {
+export function reenviarComprobante(id: string, datos: { numero?: string; punto_id?: string; archivo?: File; nota?: string }) {
   const form = new FormData();
+  if (datos.nota) form.append("nota", datos.nota);
   if (datos.numero) form.append("numero", datos.numero);
   if (datos.punto_id) form.append("punto_id", datos.punto_id);
   if (datos.archivo) form.append("archivo", datos.archivo);

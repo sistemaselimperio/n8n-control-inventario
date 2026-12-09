@@ -345,7 +345,16 @@ async def test_reenviar_sin_campos_no_cambia_nada(cliente, pool, conn, monkeypat
     llamadas = _doble(monkeypatch, "reenviar", {"id": COMPROBANTE})
     res = await cliente.post(f"/traslados/comprobantes/{COMPROBANTE}/reenviar", headers=_sesion(conn))
     assert res.status_code == 200
-    assert llamadas[0][1] == {"numero": None, "punto_id": None, "pdf": None, "pdf_nombre": None}
+    assert llamadas[0][1] == {"numero": None, "punto_id": None, "pdf": None, "pdf_nombre": None, "nota": None}
+
+
+async def test_reenviar_pasa_la_nota_al_servicio(cliente, pool, conn, monkeypatch):
+    llamadas = _doble(monkeypatch, "reenviar", {"id": COMPROBANTE})
+    res = await cliente.post(
+        f"/traslados/comprobantes/{COMPROBANTE}/reenviar", data={"nota": "Se corrigió el PDF"}, headers=_sesion(conn)
+    )
+    assert res.status_code == 200
+    assert llamadas[0][1]["nota"] == "Se corrigió el PDF"
 
 
 async def test_reenviar_con_correcciones_y_pdf(cliente, pool, conn, monkeypatch):
@@ -357,7 +366,7 @@ async def test_reenviar_con_correcciones_y_pdf(cliente, pool, conn, monkeypatch)
         headers=_sesion(conn),
     )
     assert res.status_code == 200
-    assert llamadas[0][1] == {"numero": "NPT-1840", "punto_id": PUNTO, "pdf": PDF, "pdf_nombre": "nuevo.pdf"}
+    assert llamadas[0][1] == {"numero": "NPT-1840", "punto_id": PUNTO, "pdf": PDF, "pdf_nombre": "nuevo.pdf", "nota": None}
 
 
 async def test_reenviar_con_punto_invalido_es_422(cliente, pool, conn, monkeypatch):

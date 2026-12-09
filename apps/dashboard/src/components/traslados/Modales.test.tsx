@@ -50,6 +50,7 @@ const comp = (parcial: Partial<Comprobante> = {}): Comprobante => ({
   firma_url: null,
   observacion: null,
   motivo_devolucion: null,
+  nota_reenvio: null,
   resuelto_at: null,
   creado_at: "2026-11-01T10:00:00Z",
   actualizado_at: "2026-11-01T10:00:00Z",
@@ -267,6 +268,22 @@ describe("ModalDevolver", () => {
   });
 });
 
+describe("observacion de la correccion en los modales del punto", () => {
+  it("se muestra al confirmar y al devolver cuando existe", () => {
+    const c = comp({ nota_reenvio: "Se cambió el PDF" });
+    const { unmount } = render(conSwr(<ModalConfirmarComprobante comprobante={c} onCerrar={() => {}} onHecho={() => {}} />));
+    expect(screen.getByText("Observación de la corrección: Se cambió el PDF")).toBeInTheDocument();
+    unmount();
+    render(conSwr(<ModalDevolver comprobante={c} onCerrar={() => {}} onHecho={() => {}} />));
+    expect(screen.getByText("Observación de la corrección: Se cambió el PDF")).toBeInTheDocument();
+  });
+
+  it("no aparece si no hay nota", () => {
+    render(conSwr(<ModalDevolver comprobante={comp()} onCerrar={() => {}} onHecho={() => {}} />));
+    expect(screen.queryByText(/Observación de la corrección/)).not.toBeInTheDocument();
+  });
+});
+
 describe("ModalReenviar", () => {
   it("precarga numero y punto, y manda solo lo que cambio", async () => {
     api.reenviarComprobante.mockResolvedValue(comp());
@@ -295,6 +312,17 @@ describe("ModalReenviar", () => {
     await userEvent.upload(screen.getByLabelText(/Reemplazar PDF/), pdf);
     await userEvent.click(screen.getByRole("button", { name: "Corregir y reenviar" }));
     await waitFor(() => expect(api.reenviarComprobante).toHaveBeenCalledWith("c1", { punto_id: "p2", archivo: pdf }));
+  });
+
+  it("manda la observacion para el punto, sin espacios sobrantes", async () => {
+    api.reenviarComprobante.mockResolvedValue(comp());
+    render(<ModalReenviar comprobante={comp({ estado: "devuelto" })} puntos={puntos} onCerrar={() => {}} onHecho={() => {}} />);
+    const nota = screen.getByLabelText("Observación para el punto (opcional)");
+    expect(nota).toHaveAttribute("maxlength", "500");
+    await userEvent.type(nota, "  Se corrigió el número ");
+    expect(screen.getByText("24/500")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Corregir y reenviar" }));
+    await waitFor(() => expect(api.reenviarComprobante).toHaveBeenCalledWith("c1", { nota: "Se corrigió el número" }));
   });
 
   it("sin cambios se reenvia igual (el backend lo vuelve a poner pendiente)", async () => {

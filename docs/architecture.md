@@ -123,7 +123,9 @@ Código: `app/routers/traslados.py` (`/traslados/...`), `app/services/traslados.
 3. Duplicados: `unique (empresa_id, numero, punto_id, tipo)` (dos empresas pueden repetir numero); un archivo repetido se reporta `duplicado` y no crea nada
    (la carrera entre dos cargas cae en `UniqueViolationError`, igual que `duplicates.py`).
 4. Estados de un comprobante: `pendiente -> confirmado | devuelto`; `devuelto -> pendiente` (reenviar);
-   `confirmado -> devuelto` (solo encargada/admin). Salida e ingreso son independientes.
+   `confirmado -> devuelto` (solo encargada/admin). Salida e ingreso son independientes. Al reenviar, la
+   encargada puede dejar una observación opcional para el punto (`nota_reenvio`, máx. 500; un reenvío sin nota la
+   limpia; no se borra al confirmar ni al devolver).
 5. Perfiles (rol + área + punto del usuario del dashboard): admin (todo); encargada = supervisor área `traslados`
    sin punto (sube, completa, envía, devuelve confirmados, corrige/reenvía, borra); usuario de punto = supervisor
    área `traslados` con punto (solo su punto: confirma con firma obligatoria o devuelve con motivo, y en ambos casos

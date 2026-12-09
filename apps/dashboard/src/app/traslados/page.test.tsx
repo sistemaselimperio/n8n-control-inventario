@@ -63,6 +63,7 @@ const comp = (parcial: Partial<Comprobante>): Comprobante => ({
   firma_url: null,
   observacion: null,
   motivo_devolucion: null,
+  nota_reenvio: null,
   resuelto_at: null,
   creado_at: "2026-11-01T10:00:00Z",
   actualizado_at: "2026-11-01T10:00:00Z",
@@ -94,6 +95,7 @@ const DEVUELTO = comp({
   responsable_nombre: "Pedro Gil",
   responsable_cedula: "888999000",
   motivo_devolucion: "Cantidad errada",
+  nota_reenvio: null,
   archivo_nombre: "fv300.pdf",
   pdf_url: "http://x/fv300.pdf",
 });

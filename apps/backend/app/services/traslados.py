@@ -307,6 +307,7 @@ def _serializar_comprobante(fila: Any, historial: list[dict] | None = None) -> d
         "firma_url": _ruta_publica(fila["firma_ruta"]),
         "observacion": fila["observacion"],
         "motivo_devolucion": fila["motivo_devolucion"],
+        "nota_reenvio": fila.get("nota_reenvio"),
         "resuelto_at": fila["resuelto_at"],
         "creado_at": fila["creado_at"],
         "actualizado_at": fila["actualizado_at"],
@@ -1154,9 +1155,11 @@ async def reenviar(
     punto_id: str | None = None,
     pdf: bytes | None = None,
     pdf_nombre: str | None = None,
+    nota: str | None = None,
 ) -> dict:
     """La encargada corrige un comprobante devuelto (numero, punto y/o PDF) y
-    lo regresa a 'pendiente'. El PDF reemplaza al del traslado (los dos
+    lo regresa a 'pendiente'. `nota` es una observación opcional para el punto
+    (queda en `nota_reenvio`; un reenvío sin nota borra la anterior). El PDF reemplaza al del traslado (los dos
     comprobantes comparten documento); el anterior se conserva en Storage hasta
     el borrado definitivo. Cambiar el punto tambien actualiza el origen o
     destino del traslado."""
@@ -1165,6 +1168,7 @@ async def reenviar(
     autorizar_accion(perfil, "reenviar", fila)
 
     nuevo_numero = normalizar_numero(numero) if numero and numero.strip() else fila["numero"]
+    nota = _limpiar_texto(nota, MAX_OBSERVACION, "La observación")
     nuevo_punto = str(fila["punto_id"])
     if punto_id:
         punto = await _punto_activo(pool, punto_id)
@@ -1197,13 +1201,14 @@ async def reenviar(
                         numero = $2, punto_id = $3::uuid, estado = 'pendiente', responsable_usuario_id = null,
                         responsable_nombre = null, responsable_cedula = null, receptor_id = null,
                         firma_ruta = null, observacion = null, motivo_devolucion = null, resuelto_at = null,
-                        actualizado_at = now()
+                        nota_reenvio = $4, actualizado_at = now()
                     where id = $1::uuid and estado = 'devuelto'
                     returning id
                     """,
                     comprobante_id,
                     nuevo_numero,
                     nuevo_punto,
+                    nota,
                 )
                 if actualizado is not None:
                     if nuevo_punto != str(fila["punto_id"]):
@@ -1238,7 +1243,8 @@ async def reenviar(
     await _evento(
         EventoLog.TRASLADO_COMPROBANTE_REENVIADO, "traslado_comprobante", comprobante_id, perfil, "ok",
         {"numero_anterior": fila["numero"], "numero": nuevo_numero, "punto_anterior": str(fila["punto_id"]),
-         "punto": nuevo_punto, "pdf_reemplazado": ruta_pdf is not None, "motivo_devolucion": fila["motivo_devolucion"]},
+         "punto": nuevo_punto, "pdf_reemplazado": ruta_pdf is not None, "motivo_devolucion": fila["motivo_devolucion"],
+         "nota": nota},
         sede_id=nuevo_punto,
     )
     return await detalle_comprobante(perfil, comprobante_id)

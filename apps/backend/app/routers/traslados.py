@@ -319,10 +319,12 @@ async def reenviar(
     numero: str | None = Form(default=None),
     punto_id: str | None = Form(default=None),
     archivo: UploadFile | None = File(default=None),
+    nota: str | None = Form(default=None),
     perfil: PerfilTraslados = Depends(requiere_gestion_traslados),
 ) -> dict:
     """La encargada corrige un comprobante devuelto y lo regresa a 'pendiente'.
-    Multipart, todos los campos opcionales: `numero`, `punto_id`, `archivo` (PDF nuevo)."""
+    Multipart, todos los campos opcionales: `numero`, `punto_id`, `archivo` (PDF nuevo)
+    y `nota` (observación para el punto, máx. 500 caracteres)."""
     punto = _texto(punto_id)
     if punto is not None:
         try:
@@ -338,6 +340,7 @@ async def reenviar(
             punto_id=punto,
             pdf=pdf or None,
             pdf_nombre=(archivo.filename if archivo is not None and pdf else None),
+            nota=_texto(nota),
         )
     except _ERRORES as exc:
         raise _http(exc) from exc

@@ -761,6 +761,37 @@ async def test_reenviar_corrige_numero_y_punto(pool, conn, storage):
     assert detalle["punto_anterior"] == PDT and detalle["punto"] == BVT
 
 
+async def test_reenviar_guarda_la_nota_limpia_y_la_registra(pool, conn, storage):
+    _guion_reenvio(conn)
+    await svc.reenviar(ENCARGADA, COMP_SALIDA, nota="  Se corrigió el número  ")
+    (_, sql, args) = conn.sql_ejecutado("update traslado_comprobantes set")[0]
+    assert "nota_reenvio = $4" in sql
+    assert "Se corrigió el número" in args
+    assert conn.inserts_log()[0][6]["nota"] == "Se corrigió el número"
+
+
+async def test_reenviar_sin_nota_la_deja_en_null(pool, conn, storage):
+    _guion_reenvio(conn)
+    await svc.reenviar(ENCARGADA, COMP_SALIDA, nota="   ")
+    (_, _, args) = conn.sql_ejecutado("update traslado_comprobantes set")[0]
+    assert args[3] is None
+    assert conn.inserts_log()[0][6]["nota"] is None
+
+
+async def test_reenviar_nota_demasiado_larga_es_422(pool, conn, storage):
+    _guion_reenvio(conn)
+    with pytest.raises(svc.DatoInvalido):
+        await svc.reenviar(ENCARGADA, COMP_SALIDA, nota="x" * 501)
+
+
+async def test_serializar_comprobante_expone_nota_reenvio():
+    fila = _insertar_comprobante(TRASLADO, "NPT-1", "salida", BVT)
+    fila["nota_reenvio"] = "Revisa la firma"
+    assert svc._serializar_comprobante(fila)["nota_reenvio"] == "Revisa la firma"
+    del fila["nota_reenvio"]
+    assert svc._serializar_comprobante(fila)["nota_reenvio"] is None
+
+
 async def test_reenviar_con_pdf_nuevo_lo_sube_y_lo_anota(pool, conn, storage):
     _guion_reenvio(conn)
     await svc.reenviar(ENCARGADA, COMP_SALIDA, pdf=PDF, pdf_nombre="corregido.pdf")

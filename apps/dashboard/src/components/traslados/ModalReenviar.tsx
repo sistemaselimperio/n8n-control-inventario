@@ -25,6 +25,7 @@ export function ModalReenviar({
   const [numero, setNumero] = useState(comprobante.numero);
   const [puntoId, setPuntoId] = useState(comprobante.punto_id);
   const [archivo, setArchivo] = useState<File | null>(null);
+  const [nota, setNota] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,7 +33,8 @@ export function ModalReenviar({
     setError(null);
     setEnviando(true);
     try {
-      const datos: { numero?: string; punto_id?: string; archivo?: File } = {};
+      const datos: { numero?: string; punto_id?: string; archivo?: File; nota?: string } = {};
+      if (nota.trim()) datos.nota = nota.trim();
       if (numero.trim() && numero.trim() !== comprobante.numero) datos.numero = numero.trim();
       if (puntoId !== comprobante.punto_id) datos.punto_id = puntoId;
       if (archivo) datos.archivo = archivo;
@@ -76,6 +78,18 @@ export function ModalReenviar({
           onChange={(e) => setArchivo(e.target.files?.[0] ?? null)}
           className="text-sm text-soft file:mr-3 file:min-h-10 file:cursor-pointer file:rounded-md file:border file:border-line-strong file:bg-surface-2 file:px-3 file:text-sm file:font-medium file:text-ink"
         />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-muted">Observación para el punto (opcional)</span>
+        <textarea
+          aria-label="Observación para el punto (opcional)"
+          value={nota}
+          onChange={(e) => setNota(e.target.value)}
+          rows={3}
+          maxLength={500}
+          className={`${CLASE_CAMPO} py-2`}
+        />
+        <span className="self-end text-xs tabular-nums text-subtle">{nota.length}/500</span>
       </label>
       {error ? (
         <p role="alert" className="text-sm text-danger-fg">

@@ -34,6 +34,7 @@ const nombreActor = (actor: string) => actor.replace(/^dashboard:/, "");
 const CAMPOS_DETALLE: [string, string][] = [
   ["motivo", "Motivo"],
   ["observacion", "Observación"],
+  ["nota", "Observación de la corrección"],
   ["numero_anterior", "Número anterior"],
 ];
 
