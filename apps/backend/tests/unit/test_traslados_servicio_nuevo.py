@@ -937,6 +937,26 @@ async def test_listar_comprobantes_aplica_filtros_y_alcance(pool, conn, storage)
     assert args[-2:] == (20, 40)
 
 
+ORDEN_POR_NUMERO = "order by substring(c.numero from '(\\d+)$')::bigint desc nulls last, c.creado_at desc"
+
+
+async def test_el_punto_ve_los_comprobantes_por_numero_de_mayor_a_menor(pool, conn, storage):
+    conn.responder("fetchval", "count(*) from traslado_comprobantes c", 0)
+    conn.responder("fetch", "from traslado_comprobantes c", [])
+    await svc.listar_comprobantes(PUNTO_PDT, punto_id=None, estado=None, tipo=None, q=None, limit=10, offset=0)
+    (_, sql, _) = conn.sql_ejecutado("from traslado_comprobantes c")[0]
+    # La parte numerica final del numero ("TB2-5585" -> 5585), mayor primero.
+    assert ORDEN_POR_NUMERO in sql
+
+
+async def test_la_encargada_ve_los_comprobantes_por_fecha(pool, conn, storage):
+    conn.responder("fetchval", "count(*) from traslado_comprobantes c", 0)
+    conn.responder("fetch", "from traslado_comprobantes c", [])
+    await svc.listar_comprobantes(ENCARGADA, punto_id=None, estado=None, tipo=None, q=None, limit=10, offset=0)
+    (_, sql, _) = conn.sql_ejecutado("from traslado_comprobantes c")[0]
+    assert "order by c.creado_at desc, c.id" in sql and "substring(c.numero" not in sql
+
+
 async def test_la_busqueda_escapa_los_comodines_de_like(pool, conn, storage):
     conn.responder("fetchval", "count(*) from traslado_comprobantes c", 0)
     conn.responder("fetch", "from traslado_comprobantes c", [])

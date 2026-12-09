@@ -784,6 +784,11 @@ async def listar_comprobantes(
             f"%{_escapar_like(q.strip())}%",
         )
     donde = (" where " + " and ".join(condiciones)) if condiciones else ""
+    # El punto ve sus comprobantes por la parte numerica final del numero
+    # ("TB2-5585" -> 5585), mayor primero; encargada y lectura, por fecha.
+    orden = "c.creado_at desc, c.id"
+    if perfil.punto_id is not None:
+        orden = f"substring(c.numero from '(\\d+)$')::bigint desc nulls last, {orden}"
     desde = (
         "from traslado_comprobantes c join traslados t on t.id = c.traslado_id join puntos p on p.id = c.punto_id "
         "left join empresas e on e.id = c.empresa_id"
@@ -794,7 +799,7 @@ async def listar_comprobantes(
                e.nit as empresa_nit, t.archivo_nombre,
                t.pdf_ruta as traslado_pdf_ruta, t.fecha as traslado_fecha, t.concepto as traslado_concepto
         {desde}{donde}
-        order by c.creado_at desc, c.id
+        order by {orden}
         limit ${len(args) + 1} offset ${len(args) + 2}
         """,
         *args,
