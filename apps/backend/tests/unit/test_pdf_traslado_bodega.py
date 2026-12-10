@@ -367,6 +367,34 @@ def test_numero_sin_guion_solo_vale_al_final_de_la_linea():
         pdf.parsear_traslado_bodega(texto)
 
 
+# Variante TB2 (Saboya): el precio sale sin decimales ("140,000").
+_TEXTO_PRECIO_SIN_DECIMALES = """                                                      TRASLADO ENTRE BODEGAS
+                                                      SABOYA NEW No:
+
+ Nit: 74439231-1                                       _7MJ0I274L                          TB2 5585
+  Concepto       SUGERIDO SEDE SABOYA BULTOS 04 DICIEMBRE          Pág:       1                Dic-07-2026
+ VERIFICAR MERCANCIA Y CANTIDADES, SE CARGARA AL INVENTARIO COMO INDICA EL TRASLADO.
+
+   Referencia                    Detalle                           Emb.              Cant                Precio
+1476                  25-4-24 NUTRIMON BULTO                                       20.00                     140,000
+02238                 CERDA GESTACION NARANJA P X 40K BULTO                          3.00                      79,700
+
+  Bodega:01         BODEGA VENTAS                     Peso           Totales         23.00         0.00     2,839,100.00
+  Destino:25        BODEGA SABOYA
+"""
+
+
+def test_precio_sin_decimales():
+    datos = pdf.parsear_traslado_bodega(_TEXTO_PRECIO_SIN_DECIMALES)
+    assert datos["numero"] == "TB2-5585"
+    assert datos["destino_texto"] == "BODEGA SABOYA"
+    assert [(i["referencia"], i["detalle"], i["empaque"], i["cantidad"], i["precio"]) for i in datos["items"]] == [
+        ("1476", "25-4-24 NUTRIMON", "BULTO", 20, 140000.0),
+        ("02238", "CERDA GESTACION NARANJA P X 40K", "BULTO", 3, 79700.0),
+    ]
+    assert datos["advertencias"] == []
+
+
 # --------------------------- NIT del encabezado ---------------------------
 
 

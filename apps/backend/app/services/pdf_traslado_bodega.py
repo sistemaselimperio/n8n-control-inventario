@@ -91,9 +91,10 @@ _NUMERO_SIN_GUION = re.compile(r"\b([A-Z][A-Z0-9]{1,3})\s+(\d{1,7})\s*$")
 _FECHA = re.compile(r"\b([A-Za-z]{3})-(\d{2})-(\d{4})\b")
 # El precio es opcional: hay variantes que terminan en la cantidad. Con un
 # detalle largo la cantidad sale pegada a la ultima letra ("X 10 ML2.00"): el
-# grupo `pegada` lo marca y el empaque baja a la linea siguiente.
+# grupo `pegada` lo marca y el empaque baja a la linea siguiente. En la
+# variante TB2 el precio sale sin decimales ("140,000").
 _ITEM = re.compile(
-    r"^\s*([0-9A-Za-z\-]+)\s+(.+?)(?:\s+|(?P<pegada>(?<=[A-Za-z])))(\d+\.\d{1,2})(?:\s+([\d,]*\d\.\d{1,2}))?\s*$"
+    r"^\s*([0-9A-Za-z\-]+)\s+(.+?)(?:\s+|(?P<pegada>(?<=[A-Za-z])))(\d+\.\d{1,2})(?:\s+([\d,]*\d(?:\.\d{1,2})?))?\s*$"
 )
 # Linea que solo trae el empaque de un renglon con la cantidad pegada ("JERINGA").
 _EMPAQUE_SUELTO = re.compile(r"^\s+([A-Za-z]+)\s*$")
