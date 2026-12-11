@@ -784,10 +784,11 @@ async def listar_comprobantes(
             f"%{_escapar_like(q.strip())}%",
         )
     donde = (" where " + " and ".join(condiciones)) if condiciones else ""
-    # El punto ve sus comprobantes por la parte numerica final del numero
-    # ("TB2-5585" -> 5585), mayor primero; encargada y lectura, por fecha.
+    # Acotado a un solo punto (el perfil del punto, o encargada/lectura
+    # filtrando uno) se ordena por la parte numerica final del numero
+    # ("TB2-5585" -> 5585), mayor primero; con varios puntos, por fecha.
     orden = "c.creado_at desc, c.id"
-    if perfil.punto_id is not None:
+    if perfil.punto_id is not None or punto_id is not None:
         orden = f"substring(c.numero from '(\\d+)$')::bigint desc nulls last, {orden}"
     desde = (
         "from traslado_comprobantes c join traslados t on t.id = c.traslado_id join puntos p on p.id = c.punto_id "

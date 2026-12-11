@@ -957,6 +957,16 @@ async def test_la_encargada_ve_los_comprobantes_por_fecha(pool, conn, storage):
     assert "order by c.creado_at desc, c.id" in sql and "substring(c.numero" not in sql
 
 
+async def test_la_encargada_filtrando_un_punto_ve_los_comprobantes_por_numero(pool, conn, storage):
+    conn.responder("fetchval", "count(*) from traslado_comprobantes c", 0)
+    conn.responder("fetch", "from traslado_comprobantes c", [])
+    await svc.listar_comprobantes(
+        ENCARGADA, punto_id=str(uuid.uuid4()), estado=None, tipo=None, q=None, limit=10, offset=0
+    )
+    (_, sql, _) = conn.sql_ejecutado("from traslado_comprobantes c")[0]
+    assert ORDEN_POR_NUMERO in sql
+
+
 async def test_la_busqueda_escapa_los_comodines_de_like(pool, conn, storage):
     conn.responder("fetchval", "count(*) from traslado_comprobantes c", 0)
     conn.responder("fetch", "from traslado_comprobantes c", [])
