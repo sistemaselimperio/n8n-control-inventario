@@ -367,6 +367,38 @@ def test_numero_sin_guion_solo_vale_al_final_de_la_linea():
         pdf.parsear_traslado_bodega(texto)
 
 
+# Variante SUS (Susa, veterinaria): columna COSTO despues del precio.
+_TEXTO_CON_COLUMNA_COSTO = """ AGROVETERINARIA LA REBAJA                                           TRASLADO ENTRE BODEGAS
+ SANDRA MARCELA PAEZ PORRAS                                          SUSA NEW No:
+
+ Nit: 1053323036-5                                       _7MO0NIZ3I              SUS - 1758
+
+ Concepto         SUGERIDO MERCANCIA VETERINARIA 11-12-26          Pág:     1     Dic-12-2026
+
+ REF/COD          DETALLE                                  EMB       CANT       PRECIO          COSTO
+
+01468            ALCOLVET X 250 ML FRASCO                            4.00     36,800.00       30,622.59
+01704            KAPUT 3.15% X 10 ML FRASCO                          5.00     10,100.00        4,325.71
+02966            MARAX 12.5                                         40.00      7,000.00        5,197.54
+
+ Bodega:      NOR      BODEGA QUIMICOS VETERINARIA     Peso     Totales     49.00    53,900.00    40,145.84
+ Destino:     SUS      BODEGA SUSA
+"""
+
+
+def test_variante_con_columna_costo():
+    datos = pdf.parsear_traslado_bodega(_TEXTO_CON_COLUMNA_COSTO)
+    assert datos["numero"] == "SUS-1758"
+    assert datos["nit"] == "1053323036-5"
+    assert datos["destino_texto"] == "BODEGA SUSA"
+    assert [(i["referencia"], i["detalle"], i["empaque"], i["cantidad"], i["precio"]) for i in datos["items"]] == [
+        ("01468", "ALCOLVET X 250 ML", "FRASCO", 4, 36800.0),
+        ("01704", "KAPUT 3.15% X 10 ML", "FRASCO", 5, 10100.0),
+        ("02966", "MARAX", "12.5", 40, 7000.0),
+    ]
+    assert datos["advertencias"] == []
+
+
 # Variante TB2 (Saboya): el precio sale sin decimales ("140,000").
 _TEXTO_PRECIO_SIN_DECIMALES = """                                                      TRASLADO ENTRE BODEGAS
                                                       SABOYA NEW No:
