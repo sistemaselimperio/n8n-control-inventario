@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   fetchEntregas: vi.fn(),
   fetchLogs: vi.fn(),
   fetchSedes: vi.fn(),
+  fetchSyscafeEstado: vi.fn(),
 }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -81,6 +82,7 @@ beforeEach(() => {
   api.fetchLogs.mockResolvedValue([]);
   api.fetchSedes.mockResolvedValue([{ id: "s1", nombre: "Sede Centro" }]);
   api.descargarExport.mockResolvedValue(undefined);
+  api.fetchSyscafeEstado.mockResolvedValue({ ultima_revision: null, documentos_recibidos: 0 });
   toast.success.mockReset();
   toast.error.mockReset();
   nav.replace.mockReset();

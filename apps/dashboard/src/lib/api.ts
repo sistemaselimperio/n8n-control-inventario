@@ -221,6 +221,14 @@ export const fetchHistorialEntrega = (entregaId: string) =>
 // del panel FAIA (ver app/faia/page.tsx).
 export const fetchSedes = () => getJson<Sede[]>("/sedes");
 
+// Ultima revision de SysCafé hecha por el agente local (endpoint publico);
+// `ultima_revision` es null si el agente nunca ha reportado.
+export interface SyscafeEstado {
+  ultima_revision: string | null;
+  documentos_recibidos: number;
+}
+export const fetchSyscafeEstado = () => getJson<SyscafeEstado>("/syscafe/estado");
+
 // Bodegueros/empleados activos de una sede -- paso 2 del login del panel
 // FAIA (elegir quien esta usando el panel antes de pedir el PIN), mismo
 // patron que apps/mobile/api.ts.

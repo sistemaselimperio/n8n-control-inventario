@@ -60,6 +60,7 @@ import { FilaRevision } from "@/components/entregas/FilaRevision";
 import { Folio } from "@/components/entregas/Folio";
 import { IconoModificadaAdmin } from "@/components/entregas/IconoModificadaAdmin";
 import { IndicadorEnVivo } from "@/components/entregas/IndicadorEnVivo";
+import { IndicadorSyscafe } from "@/components/entregas/IndicadorSyscafe";
 import { ModalDetalleEntrega } from "@/components/entregas/ModalDetalleEntrega";
 import { PorSedeHoy, ResumenHoy } from "@/components/entregas/ResumenHoy";
 
@@ -337,6 +338,7 @@ function EntregasContenido() {
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>{hallazgo}</span>
             <IndicadorEnVivo enVivo={enVivo} />
+            <IndicadorSyscafe />
           </span>
         }
         acciones={
