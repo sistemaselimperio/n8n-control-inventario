@@ -1,0 +1,463 @@
+"""Agente de entregas: SysCafe -> backend de despachos.
+
+Lee los archivos DBF de SysCafe en modo ESTRICTAMENTE de solo lectura (cada
+archivo se abre unicamente con "rb"; nunca se escribe, bloquea ni renombra nada
+dentro de la carpeta de SysCafe, y nunca se lista el directorio: los archivos
+se abren por nombre) y envia al backend las facturas nuevas que tengan
+productos de bodega, para que queden pre-creadas como entregas pendientes.
+
+Solo usa la biblioteca estandar. Uso:
+  pythonw -I agente_entregas.py             # corrida normal (Programador de tareas, cada 1 minuto)
+  python  -I agente_entregas.py --iniciar   # fija los cursores al final actual (sin historico)
+  python  -I agente_entregas.py --simular   # lee todo y muestra lo que enviaria, sin enviar ni guardar
+
+Archivos propios (carpeta BASE, fuera de SysCafe): config.json, token.txt,
+estado.json, agente.log, agente.lock.
+"""
+
+import argparse
+import json
+import os
+import struct
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+BASE = Path(os.environ.get("ENTREGAS_AGENTE_DIR") or Path.home() / ".syscafe" / "entregas")
+RUTA_CONFIG = BASE / "config.json"
+RUTA_TOKEN = BASE / "token.txt"
+RUTA_ESTADO = BASE / "estado.json"
+RUTA_LOG = BASE / "agente.log"
+RUTA_BLOQUEO = BASE / "agente.lock"
+
+CONFIG_DEFECTO = {
+    "contab_dir": "//26.178.1.119/SysCafe/Gestion1/Datos/FABIAN/Contab",
+    "api_url": "",
+    "tipos": ["FEI", "FEV", "EDP", "FEG", "RSF"],
+}
+
+# Unidades de ARTICULO que se entregan en bodega (comparacion en mayusculas y sin espacios).
+UNIDADES_BODEGA = {"BULTO", "KILO", "LIBRA", "CUARTO", "ROLLO", "@RROBA"}
+CUENTA_INVENTARIO = "1435"  # el renglon de costo (6135...) repite ARTCANT: solo cuentan los de inventario
+LOTE_MAX = 200
+DIAS_MAX_PENDIENTE = 3
+BLOQUEO_VENCE_SEG = 30 * 60
+LOG_MAX_BYTES = 1_000_000
+
+
+# ----------------------------------------------------------------------------- DBF (solo lectura)
+
+class TablaDbf:
+    def __init__(self, ruta: Path):
+        self.ruta = ruta
+        with open(ruta, "rb") as f:
+            cab = f.read(32)
+            self.total, self.largo_cab, self.largo_reg = struct.unpack("<IHH", cab[4:12])
+            self.campos, pos = [], 1
+            while True:
+                d = f.read(32)
+                if not d or d[0] == 0x0D:
+                    break
+                self.campos.append((d[:11].split(b"\0")[0].decode("ascii"), chr(d[11]), pos, d[16]))
+                pos += d[16]
+
+    def _parsear(self, crudo: bytes) -> dict:
+        reg = {"_borrado": crudo[0:1] == b"*"}
+        for nombre, tipo, pos, largo in self.campos:
+            v = crudo[pos:pos + largo]
+            try:
+                if tipo in "CV":
+                    reg[nombre] = v.decode("cp1252", errors="replace").strip()
+                elif tipo in "NF":
+                    s = v.strip()
+                    reg[nombre] = float(s) if s and s not in (b".", b"-") else 0.0
+                elif tipo == "D":
+                    s = v.decode("ascii").strip()
+                    reg[nombre] = s and date(int(s[:4]), int(s[4:6]), int(s[6:8])).isoformat()
+                elif tipo == "L":
+                    reg[nombre] = v in (b"T", b"t", b"Y", b"y")
+            except ValueError:
+                reg[nombre] = None
+        return reg
+
+    def leer(self, desde: int, hasta: int, bloque: int = 5000):
+        """Entrega (indice, registro) para desde <= indice < hasta, del mas viejo al mas nuevo."""
+        with open(self.ruta, "rb") as f:
+            i = desde
+            while i < hasta:
+                n = min(bloque, hasta - i)
+                f.seek(self.largo_cab + i * self.largo_reg)
+                datos = f.read(n * self.largo_reg)
+                for j in range(len(datos) // self.largo_reg):
+                    yield i + j, self._parsear(datos[j * self.largo_reg:(j + 1) * self.largo_reg])
+                i += n
+
+
+# ----------------------------------------------------------------------------- logica pura
+
+def normalizar_numero(numero: str) -> str:
+    """'0000166542' -> '166542' (sin ceros a la izquierda; '0000' -> '0')."""
+    return str(numero).strip().lstrip("0") or "0"
+
+
+def clave_doc(tipo: str, numero: str) -> str:
+    return f"{str(tipo).strip().upper()}-{normalizar_numero(numero)}"
+
+
+def es_de_bodega(unidad: str, referencia: str, excepciones) -> bool:
+    """Producto de bodega: unidad de bodega, o referencia en la lista de excepciones del backend."""
+    if referencia in excepciones:
+        return True
+    return (unidad or "").strip().upper() in UNIDADES_BODEGA
+
+
+def es_linea_inventario(reg: dict) -> bool:
+    return (not reg.get("_borrado")) and str(reg.get("CODPUC", "")).startswith(CUENTA_INVENTARIO)
+
+
+def armar_items(lineas: list[dict], articulos: dict, excepciones) -> list[dict]:
+    """Items de bodega de una factura. La salida viene como ARTCANT negativo: se
+    suma por referencia, se invierte el signo y solo se conservan cantidades > 0."""
+    totales: dict[str, float] = {}
+    for reg in lineas:
+        if not es_linea_inventario(reg):
+            continue
+        ref = str(reg.get("ARTRELA", "")).strip()
+        totales[ref] = totales.get(ref, 0.0) + float(reg.get("ARTCANT") or 0.0)
+    items = []
+    for ref, total in totales.items():
+        art = articulos.get(ref)
+        cantidad = int(round(-total))
+        if not ref or art is None or cantidad <= 0:
+            continue
+        if not es_de_bodega(art.get("unidad", ""), ref, excepciones):
+            continue
+        items.append({"referencia": ref, "descripcion": (art.get("detalle") or "").strip(), "cantidad": cantidad})
+    return items
+
+
+def armar_facturas(pendientes: dict, lineas_por_clave: dict, articulos: dict, excepciones):
+    """(facturas listas para enviar, claves descartadas por no tener items de bodega)."""
+    facturas, descartadas = [], []
+    for clave, p in pendientes.items():
+        items = armar_items(lineas_por_clave.get(clave, []), articulos, excepciones)
+        if not items:
+            descartadas.append(clave)
+            continue
+        facturas.append({
+            "tipo": p["tipo"],
+            "numero": normalizar_numero(p["numero"]),
+            "fecha": p["fecha"],
+            "bodega": p.get("bodega"),
+            "items": items,
+        })
+    return facturas, descartadas
+
+
+def esta_lista(p: dict, corrida: int) -> bool:
+    """Los renglones se escriben a los pocos segundos del encabezado: una factura
+    se envia recien en una corrida posterior a la que la vio por primera vez."""
+    return p.get("corrida", corrida) < corrida
+
+
+def lotes(lista: list, tamano: int):
+    for i in range(0, len(lista), tamano):
+        yield lista[i:i + tamano]
+
+
+def vencida(p: dict, ahora: datetime) -> bool:
+    try:
+        visto = datetime.fromisoformat(p["visto_en"])
+    except (KeyError, ValueError):
+        return False
+    return ahora - visto > timedelta(days=DIAS_MAX_PENDIENTE)
+
+
+# ----------------------------------------------------------------------------- utilidades
+
+def registrar(mensaje: str):
+    linea = f"{datetime.now():%Y-%m-%d %H:%M:%S} {mensaje}"
+    try:
+        print(linea)
+    except (OSError, AttributeError):  # pythonw no tiene consola
+        pass
+    BASE.mkdir(parents=True, exist_ok=True)
+    try:
+        if RUTA_LOG.exists() and RUTA_LOG.stat().st_size > LOG_MAX_BYTES:
+            os.replace(RUTA_LOG, RUTA_LOG.with_suffix(".log.1"))
+    except OSError:
+        pass
+    with open(RUTA_LOG, "a", encoding="utf-8") as f:
+        f.write(linea + "\n")
+
+
+def guardar_json(ruta: Path, datos):
+    """Escritura atomica: archivo temporal + os.replace (solo en la carpeta propia)."""
+    tmp = ruta.with_suffix(ruta.suffix + ".tmp")
+    tmp.write_text(json.dumps(datos, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, ruta)
+
+
+def cargar_json(ruta: Path, defecto):
+    return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else defecto
+
+
+def cargar_config() -> dict:
+    config = {**CONFIG_DEFECTO, **cargar_json(RUTA_CONFIG, {})}
+    config["tipos"] = [str(t).strip().upper() for t in config["tipos"]]
+    return config
+
+
+def leer_token() -> str:
+    return RUTA_TOKEN.read_text(encoding="utf-8-sig").strip()  # nunca se registra en el log
+
+
+def fecha_doc(r: dict) -> str:
+    try:
+        return date(int(r["ANO"]), int(r["MES"]), int(r["DIA"])).isoformat()
+    except (TypeError, ValueError, KeyError):
+        return date.today().isoformat()
+
+
+def archivo_it(contab: Path, mes: str) -> Path:
+    return contab / f"IT{mes}.DBF"
+
+
+def bloquear() -> bool:
+    """Una sola corrida a la vez; un bloqueo de mas de 30 minutos se considera vencido."""
+    BASE.mkdir(parents=True, exist_ok=True)
+    try:
+        if RUTA_BLOQUEO.exists() and time.time() - RUTA_BLOQUEO.stat().st_mtime > BLOQUEO_VENCE_SEG:
+            RUTA_BLOQUEO.unlink(missing_ok=True)
+        fd = os.open(RUTA_BLOQUEO, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "w") as f:
+        f.write(str(os.getpid()))
+    return True
+
+
+# ----------------------------------------------------------------------------- HTTP
+
+def pedir(metodo: str, url: str, token: str, cuerpo=None):
+    """(codigo HTTP, json). Codigo 0 = sin red / tiempo agotado."""
+    datos = json.dumps(cuerpo).encode("utf-8") if cuerpo is not None else None
+    peticion = urllib.request.Request(
+        url, data=datos, method=metodo,
+        headers={"Content-Type": "application/json", "X-Syscafe-Token": token},
+    )
+    try:
+        with urllib.request.urlopen(peticion, timeout=60) as r:
+            return r.status, json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode("utf-8"))
+        except ValueError:
+            return e.code, {}
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+        return 0, {"error": type(e).__name__}
+
+
+def es_reintentable(codigo: int) -> bool:
+    return codigo == 0 or codigo >= 500 or codigo in (401, 503)
+
+
+# ----------------------------------------------------------------------------- lectura de SysCafe
+
+def iniciar(config: dict):
+    """Fija los cursores al final actual de DOCUMENT y del IT del mes (sin historico)."""
+    contab = Path(config["contab_dir"])
+    mes = f"{date.today():%Y%m}"
+    ruta_it = archivo_it(contab, mes)
+    estado = {
+        "mes": mes,
+        "cursor_doc": TablaDbf(contab / "DOCUMENT.DBF").total,
+        "cursor_it": TablaDbf(ruta_it).total if ruta_it.exists() else 0,
+        "corrida": 0,
+        "pendientes": {},
+        "huerfanas": {},
+        "excepciones": [],
+    }
+    guardar_json(RUTA_ESTADO, estado)
+    registrar(f"INICIO: cursores DOCUMENT={estado['cursor_doc']} IT{mes}={estado['cursor_it']}")
+
+
+def leer_documentos(estado: dict, contab: Path, tipos: list[str]):
+    doc = TablaDbf(contab / "DOCUMENT.DBF")
+    ahora = datetime.now().isoformat(timespec="seconds")
+    for _, r in doc.leer(estado["cursor_doc"], doc.total):
+        tipo = str(r.get("TIPO", "")).strip().upper()
+        if tipo not in tipos or r["_borrado"] or r.get("ANULADO"):
+            continue
+        k = clave_doc(tipo, r["NUMERO"])
+        if k in estado["pendientes"]:
+            continue
+        estado["pendientes"][k] = {
+            "tipo": tipo,
+            "numero": normalizar_numero(r["NUMERO"]),
+            "fecha": fecha_doc(r),
+            "bodega": str(r.get("BODEGA1", "")).strip() or None,
+            "visto_en": ahora,
+            "corrida": estado["corrida"],
+            "lineas": estado["huerfanas"].pop(k, {}).get("lineas", []),
+        }
+    estado["cursor_doc"] = doc.total
+
+
+def leer_renglones(estado: dict, contab: Path, tipos: list[str]):
+    """IT{AAAAMM}: renglones 1435 de las facturas pendientes. Si cambio el mes,
+    primero termina el archivo del mes anterior desde su cursor y luego empieza
+    el nuevo desde 0."""
+    hoy_mes = f"{date.today():%Y%m}"
+    meses = [estado["mes"]] + ([hoy_mes] if hoy_mes != estado["mes"] else [])
+    ahora = datetime.now().isoformat(timespec="seconds")
+    for mes in meses:
+        ruta = archivo_it(contab, mes)
+        if not ruta.exists():
+            continue
+        it = TablaDbf(ruta)
+        desde = estado["cursor_it"] if mes == estado["mes"] else 0
+        for _, r in it.leer(desde, it.total):
+            tipo = str(r.get("TIPO", "")).strip().upper()
+            if tipo not in tipos or not es_linea_inventario(r):
+                continue
+            k = clave_doc(tipo, r["NUMERO"])
+            linea = {"ARTRELA": r["ARTRELA"], "ARTCANT": r["ARTCANT"], "CODPUC": r["CODPUC"], "_borrado": False}
+            if k in estado["pendientes"]:
+                estado["pendientes"][k]["lineas"].append(linea)
+            else:
+                # Renglon que llega antes que su encabezado: se guarda hasta que aparezca.
+                h = estado["huerfanas"].setdefault(k, {"lineas": [], "visto_en": ahora})
+                h["lineas"].append(linea)
+        estado["mes"], estado["cursor_it"] = mes, it.total
+
+
+def cargar_articulos(contab: Path, referencias: set[str]) -> dict:
+    articulos = {}
+    if not referencias:
+        return articulos
+    tabla = TablaDbf(contab / "ARTICULO.DBF")
+    for _, r in tabla.leer(0, tabla.total):
+        ref = str(r.get("REFERENCIA", "")).strip()
+        if ref in referencias and not r["_borrado"]:
+            articulos[ref] = {"detalle": r.get("DETALLE", ""), "unidad": r.get("UNIDAD", "")}
+    return articulos
+
+
+# ----------------------------------------------------------------------------- una corrida
+
+def enviar_facturas(url: str, token: str, facturas: list[dict]):
+    """Envia en lotes. Devuelve (claves aceptadas o rechazadas definitivamente, hubo_error_reintentable)."""
+    cerradas: set[str] = set()
+    for lote in lotes(facturas, LOTE_MAX):
+        codigo, resp = pedir("POST", url, token, {"facturas": lote})
+        if codigo == 200:
+            cerradas.update(clave_doc(f["tipo"], f["numero"]) for f in lote)
+            registrar(f"ENVIADO lote de {len(lote)}: {resp}")
+        elif es_reintentable(codigo):
+            registrar(f"REINTENTAR: HTTP {codigo}")
+            return cerradas, True
+        else:
+            # Rechazo del lote (ej. 422): se prueba una por una para aislar la mala.
+            for f in lote:
+                c, r = pedir("POST", url, token, {"facturas": [f]})
+                k = clave_doc(f["tipo"], f["numero"])
+                if es_reintentable(c):
+                    registrar(f"REINTENTAR: HTTP {c}")
+                    return cerradas, True
+                if c != 200:
+                    registrar(f"DESCARTADA {k}: HTTP {c}")
+                cerradas.add(k)
+    return cerradas, False
+
+
+def ejecutar(simular: bool):
+    config = cargar_config()
+    estado = cargar_json(RUTA_ESTADO, None)
+    if not estado:
+        sys.exit("Falta iniciar: python -I agente_entregas.py --iniciar")
+    contab = Path(config["contab_dir"])
+    tipos = config["tipos"]
+    api = config["api_url"].rstrip("/")
+    try:
+        token = leer_token()
+    except OSError:
+        token = ""
+        if not simular:
+            registrar("ERROR: falta token.txt")
+            return
+
+    estado["corrida"] = estado.get("corrida", 0) + 1
+    estado.setdefault("huerfanas", {})
+    estado.setdefault("excepciones", [])
+
+    # Excepciones: del backend en cada corrida; si falla se usa la ultima lista guardada.
+    if api and token:
+        codigo, resp = pedir("GET", f"{api}/syscafe/excepciones", token)
+        if codigo == 200 and isinstance(resp.get("referencias"), list):
+            estado["excepciones"] = [str(x) for x in resp["referencias"]]
+        else:
+            registrar(f"AVISO: no se pudieron leer las excepciones (HTTP {codigo}); se usa la lista guardada")
+    excepciones = set(estado["excepciones"])
+
+    leer_documentos(estado, contab, tipos)
+    leer_renglones(estado, contab, tipos)
+
+    ahora = datetime.now()
+    for k in [k for k, p in estado["pendientes"].items() if vencida(p, ahora)]:
+        registrar(f"DESCARTADA por antigua (> {DIAS_MAX_PENDIENTE} dias) {k}")
+        del estado["pendientes"][k]
+    for k in [k for k, h in estado["huerfanas"].items() if vencida(h, ahora)]:
+        del estado["huerfanas"][k]
+
+    listos = {k: p for k, p in estado["pendientes"].items() if esta_lista(p, estado["corrida"])}
+    referencias = {str(r["ARTRELA"]).strip() for p in listos.values() for r in p["lineas"]}
+    articulos = cargar_articulos(contab, referencias)
+    facturas, descartadas = armar_facturas(
+        listos, {k: p["lineas"] for k, p in listos.items()}, articulos, excepciones
+    )
+
+    if simular:
+        print(json.dumps({"facturas": facturas, "sin_items_de_bodega": descartadas}, ensure_ascii=False, indent=1))
+        return
+
+    for k in descartadas:
+        del estado["pendientes"][k]
+    cerradas: set[str] = set()
+    if facturas:
+        cerradas, _ = enviar_facturas(f"{api}/syscafe/facturas", token, facturas)
+    else:
+        codigo, _ = pedir("POST", f"{api}/syscafe/facturas", token, {"facturas": []})  # latido
+        if codigo != 200:
+            registrar(f"AVISO: latido sin respuesta (HTTP {codigo})")
+    for k in cerradas:
+        estado["pendientes"].pop(k, None)
+    guardar_json(RUTA_ESTADO, estado)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--iniciar", action="store_true")
+    ap.add_argument("--simular", action="store_true")
+    args = ap.parse_args()
+
+    if not bloquear():
+        print("Otra ejecucion sigue en curso.")
+        return
+    try:
+        if args.iniciar:
+            iniciar(cargar_config())
+        else:
+            ejecutar(args.simular)
+    except Exception as e:  # noqa: BLE001 - la tarea programada debe registrar, no fallar en silencio
+        registrar(f"ERROR {type(e).__name__}: {e}")
+        raise
+    finally:
+        RUTA_BLOQUEO.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -159,6 +159,20 @@ Código: `app/routers/traslados.py` (`/traslados/...`), `app/services/traslados.
    admin: alta, edicion y desactivar; NIT unico, 409; nunca se borra). El dashboard muestra una pestana por empresa
    (recuerda la ultima en localStorage; primera vez "Fabian Paez") y, si hay borradores sin empresa, la pestana "Sin empresa".
 
+### Sincronización de facturas desde SysCafé
+
+Un agente local en el PC de la oficina (`apps/syscafe-agente/agente_entregas.py`, Programador de tareas cada minuto,
+solo biblioteca estándar) lee los DBF de SysCafé en **modo estrictamente de solo lectura** y envía las facturas
+nuevas (tipos configurables: FEI, FEV, EDP, FEG, RSF) que tengan productos de bodega a `POST /syscafe/facturas`
+(header `X-Syscafe-Token`, `SYSCAFE_SYNC_TOKEN` en el backend; sin configurar, 503). Producto de bodega = unidad
+de `ARTICULO` en {BULTO, KILO, LIBRA, CUARTO, ROLLO, @RROBA} o referencia en `productos_bodega_excepciones`
+(`GET /syscafe/excepciones`). El backend (`app/services/syscafe_sync.py`) pre-crea cada factura como `entregas`
+(`origen = 'syscafe'`, `hash_evidencia = 'syscafe:TIPO-NUMERO'`, `estado = 'procesada'`) con sus `entrega_items`
+(`referencia`, todo en `cantidad_pendiente`), con `ON CONFLICT ... DO NOTHING` sobre `(tipo, indicativo_numero)`:
+nunca pisa el avance del operador. Así la foto del bodeguero la encuentra como `actualizable`
+(`procesar_extraccion`). Cada envío (también vacío) actualiza el latido en `syscafe_sincronizacion`
+(`GET /syscafe/estado`, sin token). Evento de log: `entrega_sincronizada_syscafe`.
+
 ## 4. Viabilidad y riesgos
 
 | Riesgo | Mitigación |

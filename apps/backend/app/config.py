@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     # admin_delete_token.
     dashboard_session_secret: str | None = None
 
+    # Token del agente local que sincroniza facturas desde SysCafe (header
+    # X-Syscafe-Token, ver app/services/syscafe_auth.py). None = endpoints
+    # /syscafe/* deshabilitados (falla cerrado).
+    syscafe_sync_token: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:

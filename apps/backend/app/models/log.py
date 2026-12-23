@@ -95,3 +95,7 @@ class EventoLog(StrEnum):
     TRASLADO_COMPROBANTE_CONFIRMADO = "traslado_comprobante_confirmado"
     TRASLADO_COMPROBANTE_DEVUELTO = "traslado_comprobante_devuelto"
     TRASLADO_COMPROBANTE_REENVIADO = "traslado_comprobante_reenviado"
+    # El agente local de SysCafe pre-creo una entrega pendiente desde una
+    # factura -- ver app/services/syscafe_sync.py. logs.evento no tiene check
+    # constraint, no hace falta tocar la base.
+    ENTREGA_SINCRONIZADA_SYSCAFE = "entrega_sincronizada_syscafe"

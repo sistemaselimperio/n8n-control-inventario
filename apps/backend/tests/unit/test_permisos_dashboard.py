@@ -523,6 +523,12 @@ _PUBLICAS = {
     ("GET", "/turnos"),
     ("GET", "/turnos/carga"),
     ("GET", "/turnos/recomendaciones"),
+    # --- Agente local de SysCafe: sin sesion de dashboard; las dos primeras
+    #     exigen X-Syscafe-Token (verificar_token_syscafe), /estado solo
+    #     expone fecha y conteo.
+    ("POST", "/syscafe/facturas"),
+    ("GET", "/syscafe/excepciones"),
+    ("GET", "/syscafe/estado"),
     # --- Salud
     ("GET", "/health"),
 }

@@ -952,6 +952,29 @@ where e.id = i.entrega_id
   and i.entregado_por is not null
   and i.entregado_por is distinct from e.bodeguero_id
   and not exists (select 1 from empleados emp where emp.id::text = i.entregado_por);
+
+-- Sincronizacion de facturas desde SysCafe (ver app/services/syscafe_sync.py):
+-- un agente local pre-crea las entregas pendientes. 'origen' distingue las
+-- creadas por el agente ('syscafe') de las fotografiadas en la app ('app').
+alter table entregas add column if not exists origen text not null default 'app';
+alter table entregas add column if not exists syscafe_bodega text;
+alter table entrega_items add column if not exists referencia text;
+
+-- Referencias que se tratan como producto de bodega aunque su unidad en
+-- SysCafe no sea de las de bodega (la lista la consulta el agente local).
+create table if not exists productos_bodega_excepciones (
+    referencia text primary key,
+    descripcion text not null default '',
+    activo boolean not null default true,
+    creado_at timestamptz not null default now()
+);
+
+-- Una sola fila (id = 1): ultimo latido del agente y total de facturas recibidas.
+create table if not exists syscafe_sincronizacion (
+    id int primary key default 1 check (id = 1),
+    ultima_revision timestamptz,
+    documentos_recibidos int not null default 0
+);
 """
 
 

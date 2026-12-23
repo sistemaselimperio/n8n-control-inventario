@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.db import close_pool, ensure_schema
-from app.routers import auth, dashboard_auth, empleados, empresas, entregas, facturas_faltantes, logs, productos, ranking, receptores_punto, sedes, shifts, tipos_documento, traslados, traslados_puntos
+from app.routers import auth, dashboard_auth, empleados, empresas, entregas, facturas_faltantes, logs, productos, ranking, receptores_punto, sedes, shifts, syscafe, tipos_documento, traslados, traslados_puntos
 
 logger = logging.getLogger("app")
 
@@ -55,6 +55,7 @@ app.include_router(empresas.router)
 app.include_router(tipos_documento.router)
 app.include_router(facturas_faltantes.router)
 app.include_router(dashboard_auth.router)
+app.include_router(syscafe.router)
 
 
 @app.exception_handler(Exception)
@@ -75,7 +76,7 @@ async def excepcion_no_manejada(request: Request, exc: Exception) -> JSONRespons
 # a mano este string en cada cambio que valga la pena poder confirmar desde
 # afuera (ver GET /health) -- unica forma de verificar que un deploy en
 # Dokploy realmente tomo el commit esperado sin entrar al panel.
-_BUILD_MARCADOR = "pdf-columna-costo-sus"
+_BUILD_MARCADOR = "syscafe-sync-facturas"
 
 
 @app.get("/health")

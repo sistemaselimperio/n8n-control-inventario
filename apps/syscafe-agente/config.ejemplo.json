@@ -1,0 +1,5 @@
+{
+  "contab_dir": "//26.178.1.119/SysCafe/Gestion1/Datos/FABIAN/Contab",
+  "api_url": "https://URL-DEL-BACKEND",
+  "tipos": ["FEI", "FEV", "EDP", "FEG", "RSF"]
+}
