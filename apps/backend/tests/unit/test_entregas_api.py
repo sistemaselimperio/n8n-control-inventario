@@ -25,6 +25,7 @@ def guionar_alta(conn):
 
 
 def guionar_existente(conn, pendientes):
+    conn.responder("fetchval", "select 1 from entregas", 1)
     conn.responder("fetchval", "insert into entregas", violacion_unica("entregas_tipo_indicativo_numero_key"))
     conn.responder(
         "fetchrow",
@@ -43,12 +44,13 @@ def guionar_existente(conn, pendientes):
 async def test_alta_confianza_crea_la_entrega_procesada(cliente, pool, conn, vision):
     guionar_alta(conn)
     conn.responder("fetchrow", "select codigo from sedes", {"codigo": "SEDE-01"})
-    vision.responder(r.ALTA_CONFIANZA)
+    # FV1 no lo pre-crea SysCafe: la foto todavia puede crearlo.
+    vision.responder({**r.ALTA_CONFIANZA, "tipo": "FV1"})
     res = await cliente.post("/entregas/procesar", json=payload_entrega())
     assert res.status_code == 201
     cuerpo = res.json()
     assert (cuerpo["situacion"], cuerpo["estado"], cuerpo["id"]) == ("nueva", "procesada", ENTREGA)
-    assert (cuerpo["tipo"], cuerpo["indicativo_numero"]) == ("FEI", "10254")
+    assert (cuerpo["tipo"], cuerpo["indicativo_numero"]) == ("FV1", "10254")
     assert cuerpo["items"][0]["cantidad_pendiente"] == 3
     assert conn.eventos_log() == FLUJO_NUEVA
 
@@ -119,7 +121,7 @@ async def test_con_lectura_previa_completa_no_se_vuelve_a_llamar_a_la_ia(cliente
     res = await cliente.post(
         "/entregas/procesar",
         json=payload_entrega(
-            tipo_conocido="FEI",
+            tipo_conocido="FV1",
             indicativo_numero_conocido="77",
             items_conocidos=[{"descripcion": "A", "cantidad": 1}],
             confianza_conocida={"tipo": 0.9, "indicativo_numero": 0.9, "items": 0.9},
@@ -132,7 +134,7 @@ async def test_con_lectura_previa_completa_no_se_vuelve_a_llamar_a_la_ia(cliente
 async def test_necesita_traslado_no_inserta_y_responde_200(cliente, pool, conn, vision):
     conn.responder("fetchval", "insert into entregas", ENTREGA)
     conn.responder("fetchrow", "select codigo from sedes", {"codigo": "SEDE-02"})
-    vision.responder(r.ALTA_CONFIANZA)  # FEI pertenece a SEDE-01
+    vision.responder({**r.ALTA_CONFIANZA, "tipo": "FV1"})  # FV1 pertenece a SEDE-01
     res = await cliente.post("/entregas/procesar", json=payload_entrega())
     assert res.status_code == 200
     assert res.json()["situacion"] == "necesita_traslado"

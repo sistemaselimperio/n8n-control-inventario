@@ -60,6 +60,15 @@ class Settings(BaseSettings):
     # /syscafe/* deshabilitados (falla cerrado).
     syscafe_sync_token: str | None = None
 
+    # Tipos de documento que SysCafe pre-crea (lista separada por comas). Para
+    # estos la foto nunca crea la entrega: solo identifica la factura y confirma
+    # lo entregado (ver procesar_extraccion en app/services/duplicates.py).
+    syscafe_tipos: str = "FEI,FEV,EDP,FEG,RSF"
+
+    @property
+    def syscafe_tipos_set(self) -> set[str]:
+        return {t.strip().upper() for t in self.syscafe_tipos.split(",") if t.strip()}
+
 
 @lru_cache
 def get_settings() -> Settings:

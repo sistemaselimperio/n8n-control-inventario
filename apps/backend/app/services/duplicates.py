@@ -11,6 +11,7 @@ from datetime import datetime
 
 import asyncpg
 
+from app.config import get_settings
 from app.db import get_pool
 from app.models.entrega import (
     EstadoEntrega,
@@ -71,6 +72,27 @@ class FacturacionRequerida(Exception):
         super().__init__(
             f"El documento {identificador} debe ser facturado primero por punto de venta."
         )
+
+
+class FacturaAunNoSincronizada(Exception):
+    """El tipo lo pre-crea SysCafe (settings.syscafe_tipos) y el documento
+    todavia no llego: la foto NUNCA lo inserta, sea cual sea el rol. El
+    operador espera la sincronizacion o lo busca por numero mas tarde."""
+
+    def __init__(self, identificador: str):
+        self.identificador = identificador
+        super().__init__(
+            f"La factura {identificador} todavía no llega de SysCafé. "
+            "Espera un minuto e intenta de nuevo, o búscala por número."
+        )
+
+
+class FotoRequerida(Exception):
+    """Una entrega de SysCafe no tiene foto de la guia hasta que bodega la
+    toma: confirmar cantidades entregadas sin adjuntarla se rechaza."""
+
+    def __init__(self):
+        super().__init__("Toma la foto de la guía antes de confirmar la entrega.")
 
 
 class RolNoAutorizado(Exception):
@@ -155,7 +177,23 @@ _TIPO_SEDE_DUENA = {
     "EDV": "SEDE-02",
     "FEI": "SEDE-01",  # Sede Centro
     "FV1": "SEDE-01",
+    "FEG": "SEDE-01",
+    "RSF": "SEDE-01",
+    # FEV no tiene sede duena a proposito: se despacha en ambas sedes, sin traslado.
 }
+
+
+async def existe_entrega(tipo: str, indicativo_numero: str) -> bool:
+    """True si ya hay una entrega con ese (tipo, numero) -- la usa el router
+    para decidir si la foto necesita lectura de items o solo de encabezado."""
+    pool = await get_pool()
+    return bool(
+        await pool.fetchval(
+            "select 1 from entregas where tipo = $1 and indicativo_numero = $2",
+            tipo,
+            indicativo_numero,
+        )
+    )
 
 
 def _concepto_referencia_factura(tipo: str, indicativo_numero: str, concepto_traslado: str) -> bool:
@@ -367,6 +405,10 @@ async def procesar_extraccion(
             tipo,
             indicativo_numero,
         )
+        # Tipo que SysCafe pre-crea y todavia no llego: la foto no lo inserta
+        # (ningun rol). Va antes de FacturacionRequerida a proposito.
+        if not existe and tipo in get_settings().syscafe_tipos_set:
+            raise FacturaAunNoSincronizada(identificador)
         if (
             flujo != "remision"
             and not existe
@@ -572,6 +614,31 @@ async def procesar_extraccion(
             return SituacionEntrega.NUEVA, str(entrega_id), items, estado, tipo, indicativo_numero, False, None, None
 
 
+async def _sube_lo_entregado(conn: asyncpg.Connection, entrega_id: str, items: list[ItemActualizacion]) -> bool:
+    """True si la peticion aumenta lo entregado: un entregado_hoy > 0, una
+    cantidad_entregada mayor a la actual, o un pendiente que baja (el
+    movil deriva lo entregado de esa diferencia)."""
+    if any((i.entregado_hoy or 0) > 0 for i in items):
+        return True
+    absolutos = [i for i in items if i.cantidad_entregada is not None or i.cantidad_pendiente is not None]
+    if not absolutos:
+        return False
+    filas = await conn.fetch(
+        "select id, cantidad_entregada, cantidad_pendiente from entrega_items where entrega_id = $1::uuid",
+        entrega_id,
+    )
+    actuales = {str(f["id"]): f for f in filas}
+    for i in absolutos:
+        actual = actuales.get(i.id)
+        if actual is None:
+            continue
+        if i.cantidad_entregada is not None and i.cantidad_entregada > actual["cantidad_entregada"]:
+            return True
+        if i.cantidad_entregada is None and i.cantidad_pendiente is not None and i.cantidad_pendiente < actual["cantidad_pendiente"]:
+            return True
+    return False
+
+
 async def aplicar_actualizacion_items(
     entrega_id: str,
     items: list[ItemActualizacion],
@@ -680,6 +747,15 @@ async def aplicar_actualizacion_items(
         # "Cambios del admin" del dashboard.
         es_correccion_dashboard = operador_id.startswith("dashboard:") or sede_id == "dashboard"
         cambios: list[dict] = []
+
+        # Entregas pre-creadas por SysCafe no traen foto: para confirmar lo
+        # entregado bodega debe adjuntar la de la guia. Las correcciones del
+        # dashboard y los cambios que no suben lo entregado (notas, firma,
+        # FAIA) no la exigen.
+        if not es_correccion_dashboard and not (evidencia_url and hash_evidencia):
+            origen = await conn.fetchval("select origen from entregas where id = $1::uuid", entrega_id)
+            if origen == "syscafe" and await _sube_lo_entregado(conn, entrega_id, items):
+                raise FotoRequerida()
 
         async with conn.transaction():
             antes = {}
@@ -828,7 +904,9 @@ async def aplicar_actualizacion_items(
                 await conn.execute(
                     """
                     update entregas
-                    set evidencia_url = $2, hash_evidencia = $3, actualizado_at = now()
+                    set evidencia_url = $2, hash_evidencia = $3,
+                        evidencia_creacion_url = coalesce(evidencia_creacion_url, $2),
+                        actualizado_at = now()
                     where id = $1::uuid
                     """,
                     entrega_id,

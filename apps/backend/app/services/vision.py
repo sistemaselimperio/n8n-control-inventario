@@ -142,6 +142,56 @@ _EXTRACTION_PROMPT_PLANTILLA = (
 )
 
 
+# Lectura de solo encabezado: para los tipos que SysCafe ya pre-crea (y para
+# documentos que ya existen) la foto solo identifica la factura -- los items
+# salen de la base, asi que no se le piden al modelo (menos tokens, mas rapido).
+_ENCABEZADO_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "tipo": {"type": "string"},
+        "indicativo_numero": {"type": "string"},
+        "concepto": _EXTRACTION_SCHEMA["properties"]["concepto"],
+        "confianza": {
+            "type": "object",
+            "description": "Score 0-1 de confianza por cada campo extraido.",
+            "properties": {
+                "tipo": {"type": "number"},
+                "indicativo_numero": {"type": "number"},
+            },
+            "required": ["tipo", "indicativo_numero"],
+            "additionalProperties": False,
+        },
+    },
+    "required": ["tipo", "indicativo_numero", "concepto", "confianza"],
+    "additionalProperties": False,
+}
+
+_ENCABEZADO_PROMPT_PLANTILLA = (
+    "Esta es una foto de un documento de despacho. La foto puede venir "
+    "rotada o al reves (90, 180 o 270 grados respecto de la orientacion de "
+    "lectura normal) -- antes de transcribir nada, observa la orientacion "
+    "del texto impreso y lee el texto como corresponde, sin asumir que la foto ya "
+    "viene derecha. El tipo es el codigo "
+    "impreso junto al numero (ej. 'FEI 10254' -> tipo FEI, 'EDP 340' -> tipo "
+    "EDP) -- puede ser, entre otros, {tipos_ejemplo}. Esta lista es solo "
+    "referencia, NO una jaula: transcribe EXACTAMENTE el codigo que este "
+    "impreso en el documento, letra por letra, aunque no sea ninguno de "
+    "estos ejemplos -- nunca lo reemplaces por el mas parecido de la lista "
+    "ni asumas FEI por defecto. Identifica SOLO el tipo de documento y su "
+    "indicativo/numero (el consecutivo impreso, por ejemplo si el documento "
+    "dice 'FEI 10254' el indicativo_numero es '10254'); NO listes productos. "
+    "Busca tambien un campo 'Concepto' (tipico en guias de traslado, donde "
+    "referencia la factura de origen -- un codigo tipo-numero DISTINTO al "
+    "indicativo/numero propio de la guia) y transcríbelo completo y tal cual "
+    "en concepto, o cadena vacia si no existe. Para tipo e indicativo_numero "
+    "asigna un score de confianza entre 0 y 1 segun que tan legible/clara "
+    "estaba esa parte de la imagen -- si no es legible, usa cadena vacia y "
+    "confianza baja en vez de inventar un valor. IGNORA SIEMPRE lo escrito a "
+    "mano y las tachaduras -- transcribe UNICAMENTE el valor original impreso, "
+    "aunque este tachado."
+)
+
+
 async def _armar_prompt() -> str:
     return _EXTRACTION_PROMPT_PLANTILLA.replace("{tipos_ejemplo}", await frase_ejemplos())
 
@@ -158,12 +208,10 @@ async def _descargar_imagen(evidencia_url: str) -> tuple[bytes, str]:
         return resp.content, media_type
 
 
-async def extraer_datos_guia(evidencia_url: str) -> dict:
-    """Descarga la evidencia y le pide al modelo que la estructure a JSON.
-
-    Devuelve el dict validado contra _EXTRACTION_SCHEMA. Lanza ExtraccionFallida
-    si el proveedor de IA rehusa la solicitud o falla la extraccion.
-    """
+async def _consultar_modelo(evidencia_url: str, prompt: str, schema: dict, nombre: str) -> dict:
+    """Descarga la evidencia y le pide al modelo que la estructure a JSON segun
+    `schema` (modo strict). Lanza ExtraccionFallida si el proveedor de IA
+    rehusa la solicitud o falla la extraccion."""
     settings = get_settings()
     try:
         image_bytes, media_type = await _descargar_imagen(evidencia_url)
@@ -197,7 +245,6 @@ async def extraer_datos_guia(evidencia_url: str) -> dict:
     # tarda unos pocos segundos); si se pasa, mejor cortar y que
     # ExtraccionFallida le devuelva un error claro al movil (ver el catch de
     # OpenAIError mas abajo, ya lo maneja) que dejarlo esperando indefinido.
-    prompt = await _armar_prompt()
     client = AsyncOpenAI(api_key=settings.openai_api_key, timeout=30.0)
     try:
         response = await client.chat.completions.create(
@@ -225,9 +272,9 @@ async def extraer_datos_guia(evidencia_url: str) -> dict:
             response_format={
                 "type": "json_schema",
                 "json_schema": {
-                    "name": "extraccion_guia",
+                    "name": nombre,
                     "strict": True,
-                    "schema": _EXTRACTION_SCHEMA,
+                    "schema": schema,
                 },
             },
         )
@@ -250,3 +297,16 @@ async def extraer_datos_guia(evidencia_url: str) -> dict:
         return json.loads(mensaje.content)
     except json.JSONDecodeError as exc:
         raise ExtraccionFallida(f"Respuesta de IA invalida: {exc}") from exc
+
+
+async def extraer_datos_guia(evidencia_url: str) -> dict:
+    """Lectura completa (tipo, numero, concepto e items). Devuelve el dict
+    validado contra _EXTRACTION_SCHEMA."""
+    return await _consultar_modelo(evidencia_url, await _armar_prompt(), _EXTRACTION_SCHEMA, "extraccion_guia")
+
+
+async def extraer_encabezado_guia(evidencia_url: str) -> dict:
+    """Lectura de solo encabezado (tipo, numero, concepto, confianza de tipo y
+    numero), sin items. Devuelve el dict validado contra _ENCABEZADO_SCHEMA."""
+    prompt = _ENCABEZADO_PROMPT_PLANTILLA.replace("{tipos_ejemplo}", await frase_ejemplos())
+    return await _consultar_modelo(evidencia_url, prompt, _ENCABEZADO_SCHEMA, "encabezado_guia")

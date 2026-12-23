@@ -95,13 +95,14 @@ async def test_traslado_requerido_hace_rollback_real_y_no_cierra_el_reporte_de_f
     sede_centro = str(await pg.fetchval("insert into sedes (nombre, codigo) values ('Centro', 'SEDE-01') returning id"))
     await pg.execute(
         "insert into facturas_faltantes (tipo, indicativo_numero, sede_id, reportado_por)"
-        " values ('FEI', '500', $1, 'bodega')",
+        " values ('FV1', '500', $1, 'bodega')",
         sede_centro,
     )
 
+    # FV1 no viene de SysCafé (los tipos sincronizados no se crean desde la foto).
     # Escaneada desde la sede equivocada y sin traslado: no queda nada.
     situacion, entrega_id, *_ = await procesar_extraccion(
-        extraccion("FEI", "500"), hash_evidencia="h-fei", sede_origen_id=sede_polo_sur, **KW
+        extraccion("FV1", "500"), hash_evidencia="h-fv1", sede_origen_id=sede_polo_sur, **KW
     )
     assert situacion is SituacionEntrega.NECESITA_TRASLADO and entrega_id is None
     assert await pg.fetchval("select count(*) from entregas") == 0
@@ -110,7 +111,7 @@ async def test_traslado_requerido_hace_rollback_real_y_no_cierra_el_reporte_de_f
 
     # Desde su sede duena se crea y el reporte se resuelve solo.
     situacion, entrega_id, *_ = await procesar_extraccion(
-        extraccion("FEI", "500"), hash_evidencia="h-fei", sede_origen_id=sede_centro, **KW
+        extraccion("FV1", "500"), hash_evidencia="h-fv1", sede_origen_id=sede_centro, **KW
     )
     assert situacion is SituacionEntrega.NUEVA
     fila = await pg.fetchrow("select estado, entrega_id::text as entrega_id from facturas_faltantes")

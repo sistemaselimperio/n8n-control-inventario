@@ -72,6 +72,29 @@ export function esErrorFacturacionPendiente(err: unknown): boolean {
 export const MENSAJE_FACTURACION_PENDIENTE =
   'Este pedido todavía no fue facturado por punto de venta. Espera a que se cargue la factura antes de despachar.';
 
+// 422 de POST /entregas/procesar: la factura es de un tipo que SysCafe
+// pre-crea y todavia no llego (ver FacturaAunNoSincronizada en duplicates.py).
+// No se creo nada: se queda en Captura y se ofrece buscarla por numero.
+export function esErrorFacturaNoSincronizada(err: unknown): boolean {
+  return (
+    esErrorHttp(err) &&
+    err.status === 422 &&
+    typeof err.detail === 'string' &&
+    err.detail.includes('todavía no llega de SysCafé')
+  );
+}
+
+// 422 de PATCH /entregas/{id}/items: entrega de SysCafe confirmada sin foto
+// de la guia (ver FotoRequerida en duplicates.py).
+export function esErrorFotoRequerida(err: unknown): boolean {
+  return (
+    esErrorHttp(err) &&
+    err.status === 422 &&
+    typeof err.detail === 'string' &&
+    err.detail.includes('Toma la foto de la guía')
+  );
+}
+
 // Casos puntuales de la separacion Despachos/Remisiones (ver
 // RemisionEnDespachos / DespachoEnRemisiones en duplicates.py): el backend
 // responde 422 con `code` al lado de `detail`. Igual que la foto ilegible,

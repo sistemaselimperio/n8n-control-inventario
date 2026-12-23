@@ -13,6 +13,7 @@ entrego hoy (actualizacion de una entrega con algo pendiente todavia).
 
 import csv
 import io
+import re
 from datetime import datetime
 
 import asyncpg
@@ -40,13 +41,16 @@ from app.services.duplicates import (
     DespachoEnRemisiones,
     EntregaDuplicada,
     ExtraccionIlegible,
+    FacturaAunNoSincronizada,
     FacturacionRequerida,
     FacturaYaRegistrada,
+    FotoRequerida,
     NecesitaTrasladoParaConfirmar,
     RemisionEnDespachos,
     RolNoAutorizado,
     aplicar_actualizacion_items,
     cancelar_entrega_no_confirmada,
+    existe_entrega,
     procesar_extraccion,
     requiere_traslado,
 )
@@ -59,7 +63,7 @@ from app.services.permisos_dashboard import (
     usuario_dashboard_opcional,
 )
 from app.services.reportes import generar_reporte_mensual_xlsx
-from app.services.vision import ExtraccionFallida, extraer_datos_guia
+from app.services.vision import ExtraccionFallida, extraer_datos_guia, extraer_encabezado_guia
 
 router = APIRouter(prefix="/entregas", tags=["entregas"])
 
@@ -69,6 +73,22 @@ def _exigir_rol_escritura(usuario: dict) -> None:
     escriben las areas todo y bodega (un supervisor de traslados no corrige entregas)."""
     if usuario["rol"] not in ("admin", "supervisor") or not usuario_en_areas(usuario, ("todo", "bodega")):
         raise HTTPException(status_code=403, detail="No tienes permiso para esta acción")
+
+
+async def _leer_guia(evidencia_url: str, tipos_syscafe: set[str]) -> dict:
+    """Lee la foto con la menor cantidad de IA posible: primero solo el
+    encabezado (tipo, numero). Si el tipo lo pre-crea SysCafe, o el documento
+    ya existe, los items salen de la base y no hace falta una segunda llamada
+    (se devuelve items=[]). Solo un tipo no sincronizado que todavia no existe
+    pasa por la lectura completa, como siempre."""
+    encabezado = await extraer_encabezado_guia(evidencia_url)
+    tipo = (encabezado.get("tipo") or "").strip().upper()
+    numero = (encabezado.get("indicativo_numero") or "").strip()
+    confianza = encabezado.get("confianza") or {}
+    legible = all(confianza.get(c, 0.0) > 0 for c in ("tipo", "indicativo_numero")) and tipo and numero
+    if not legible or tipo in tipos_syscafe or await existe_entrega(tipo, numero):
+        return {**encabezado, "items": [], "confianza": {**confianza, "items": 1.0}}
+    return await extraer_datos_guia(evidencia_url)
 
 
 @router.post("/procesar")
@@ -103,7 +123,7 @@ async def procesar_entrega(payload: EntregaCreate) -> JSONResponse:
         }
     else:
         try:
-            extraido = await extraer_datos_guia(payload.evidencia_url)
+            extraido = await _leer_guia(payload.evidencia_url, settings.syscafe_tipos_set)
         except ExtraccionFallida as exc:
             await registrar_evento(
                 EventoLog.EXTRACCION_IA,
@@ -271,6 +291,18 @@ async def procesar_entrega(payload: EntregaCreate) -> JSONResponse:
             },
         )
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except FacturaAunNoSincronizada as exc:
+        await registrar_evento(
+            EventoLog.VALIDACION,
+            entidad_tipo="entrega",
+            entidad_id=payload.hash_evidencia,
+            actor_id=payload.operador_id,
+            sede_id=payload.sede_origen_id,
+            resultado="rechazada_factura_no_sincronizada",
+            detalle={"tipo": extraido.get("tipo"), "indicativo_numero": extraido.get("indicativo_numero")},
+        )
+        # 422 (misma trampa de Traefik que FacturacionRequerida).
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except ExtraccionIlegible as exc:
         await registrar_evento(
             EventoLog.VALIDACION,
@@ -511,6 +543,8 @@ async def actualizar_items(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RolNoAutorizado as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except FotoRequerida as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except NecesitaTrasladoParaConfirmar as exc:
         # 409 (conflicto de estado, no un dato invalido) con un body
         # estructurado -- no solo texto -- para que el movil lo distinga de
@@ -706,6 +740,45 @@ async def contar_pendientes(sede_id: str) -> dict:
         sede_id,
     )
     return {"despachos": row["despachos"], "remisiones": row["remisiones"]}
+
+
+@router.get("/pendientes-syscafe")
+async def listar_pendientes_syscafe(q: str = "", limite: int = 50) -> list[dict]:
+    """Facturas que SysCafe ya pre-creo y todavia tienen algo por entregar --
+    la lista de la pantalla Buscar de la app movil. `q` filtra por prefijo del
+    numero ("1665") o por tipo + numero ("FEI 1665", "fei-1665"). Publico como
+    /buscar; no devuelve datos personales."""
+    limite = min(max(limite, 1), 100)
+    tipo_prefijo, numero_prefijo = "", ""
+    texto = q.strip().upper()
+    if texto:
+        coincidencia = re.fullmatch(r"([A-Z0-9]{0,4}?[A-Z])?[\s\-]*(\d*)", texto)
+        if coincidencia is None:
+            return []
+        tipo_prefijo, numero_prefijo = coincidencia.group(1) or "", coincidencia.group(2)
+    pool = await get_pool()
+    filas = await pool.fetch(
+        """
+        select e.id, e.tipo, e.indicativo_numero, e.capturado_at,
+            sum(i.cantidad_pendiente)::int as total_pendiente,
+            (count(*) filter (where i.cantidad_pendiente > 0))::int as n_items,
+            (array_agg(i.descripcion order by i.cantidad_pendiente = 0, i.creado_at, i.id))[1] as primer_item
+        from entregas e
+        join entrega_items i on i.entrega_id = e.id
+        where e.origen = 'syscafe'
+          and e.estado <> 'duplicado_bloqueado'
+          and ($1::text = '' or e.tipo like $1::text || '%')
+          and ($2::text = '' or e.indicativo_numero like $2::text || '%')
+        group by e.id
+        having sum(i.cantidad_pendiente) > 0
+        order by e.capturado_at desc, e.procesado_at desc nulls last, e.id desc
+        limit $3
+        """,
+        tipo_prefijo,
+        numero_prefijo,
+        limite,
+    )
+    return [{**dict(f), "id": str(f["id"])} for f in filas]
 
 
 @router.get("/resumen-hoy")

@@ -444,6 +444,27 @@ export async function buscarEntrega(
   return parsearRespuesta<ResultadoEnvio>(res);
 }
 
+/** Factura pre-creada por SysCafe con algo por entregar (ver
+ * GET /entregas/pendientes-syscafe en el backend). */
+export interface PendienteSyscafe {
+  id: string;
+  tipo: string;
+  indicativo_numero: string;
+  capturado_at: string;
+  total_pendiente: number;
+  n_items: number;
+  primer_item: string | null;
+}
+
+/** Lista las facturas de SysCafe pendientes; `q` filtra por numero ("1665")
+ * o por tipo + numero ("FEI 1665"). */
+export async function listarPendientesSyscafe(q?: string): Promise<PendienteSyscafe[]> {
+  const params = new URLSearchParams();
+  if (q && q.trim()) params.set('q', q.trim());
+  const res = await fetchConTimeout(`${API_BASE_URL}/entregas/pendientes-syscafe?${params}`);
+  return parsearRespuesta<PendienteSyscafe[]>(res);
+}
+
 /** Documentos de la sede con productos por entregar, separados por tab --
  * contador de Inicio (ver GET /entregas/pendientes en el backend). */
 export async function fetchPendientesSede(sedeId: string, opciones?: OpcionesCache): Promise<{ despachos: number; remisiones: number }> {

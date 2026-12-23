@@ -281,8 +281,8 @@ def con_sede(conn, codigo):
 
 async def test_tipo_de_otra_sede_sin_traslado_no_inserta_nada(pool, conn):
     guionar_alta(conn)
-    con_sede(conn, "SEDE-02")  # FEI le pertenece a SEDE-01
-    situacion, entrega_id, items, *_ = await procesar_extraccion(extraccion(tipo="FEI"), **KW)
+    con_sede(conn, "SEDE-02")  # FV1 le pertenece a SEDE-01
+    situacion, entrega_id, items, *_ = await procesar_extraccion(extraccion(tipo="FV1"), **KW)
     assert situacion is SituacionEntrega.NECESITA_TRASLADO
     assert entrega_id is None
     assert [i.cantidad_pendiente for i in items] == [5]
@@ -293,14 +293,14 @@ async def test_tipo_de_otra_sede_sin_traslado_no_inserta_nada(pool, conn):
 async def test_tipo_con_sede_duena_correcta_se_inserta(pool, conn):
     guionar_alta(conn)
     con_sede(conn, "SEDE-01")
-    situacion, *_ = await procesar_extraccion(extraccion(tipo="FEI"), **KW)
+    situacion, *_ = await procesar_extraccion(extraccion(tipo="FV1"), **KW)
     assert situacion is SituacionEntrega.NUEVA
 
 
 async def test_sede_desconocida_cuenta_como_otra_sede(pool, conn):
     guionar_alta(conn)
     con_sede(conn, None)
-    situacion, *_ = await procesar_extraccion(extraccion(tipo="EDP"), **KW)
+    situacion, *_ = await procesar_extraccion(extraccion(tipo="EDV"), **KW)
     assert situacion is SituacionEntrega.NECESITA_TRASLADO
 
 
@@ -308,10 +308,10 @@ async def test_traslado_cuyo_concepto_menciona_la_factura_destraba(pool, conn):
     guionar_alta(conn)
     con_sede(conn, "SEDE-02")
     situacion, *_ = await procesar_extraccion(
-        extraccion(tipo="FEI", numero="21542"),
+        extraccion(tipo="FV1", numero="21542"),
         **KW,
         traslado_url="https://traslado.webp",
-        concepto_traslado="Factura FEI-21542",
+        concepto_traslado="Factura FV1-21542",
     )
     assert situacion is SituacionEntrega.NUEVA
 
@@ -320,10 +320,10 @@ async def test_traslado_que_no_menciona_la_factura_no_destraba(pool, conn):
     guionar_alta(conn)
     con_sede(conn, "SEDE-02")
     situacion, *_ = await procesar_extraccion(
-        extraccion(tipo="FEI", numero="21542"),
+        extraccion(tipo="FV1", numero="21542"),
         **KW,
         traslado_url="https://traslado.webp",
-        concepto_traslado="Factura FEI-99999",
+        concepto_traslado="Factura FV1-99999",
     )
     assert situacion is SituacionEntrega.NECESITA_TRASLADO
 
@@ -332,10 +332,10 @@ async def test_factura_poco_legible_usa_los_items_del_traslado(pool, conn):
     guionar_alta(conn)
     con_sede(conn, "SEDE-02")
     situacion, _, items, *_ = await procesar_extraccion(
-        extraccion(tipo="FEI", numero="21542", conf_items=0.4),
+        extraccion(tipo="FV1", numero="21542", conf_items=0.4),
         **KW,
         traslado_url="https://traslado.webp",
-        concepto_traslado="FEI 21542",
+        concepto_traslado="FV1 21542",
         items_traslado=[{"descripcion": "DEL TRASLADO", "cantidad": 9}],
     )
     assert situacion is SituacionEntrega.NUEVA

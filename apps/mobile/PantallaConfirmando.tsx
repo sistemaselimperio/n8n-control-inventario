@@ -362,6 +362,10 @@ export default function PantallaConfirmando({ navigation }: Props) {
   // temprano no llegara a tiempo (ver extraerNecesitaTrasladoConfirmar en
   // errorMessages.ts) -- el gate real es el mismo en los dos casos.
   const [fotoTraslado, setFotoTraslado] = useState<string | null>(null);
+  // Foto de la guia -- obligatoria al confirmar entregas cuando se llego por
+  // Buscar (facturas pre-creadas por SysCafe no traen foto, ver
+  // necesitaFotoGuia mas abajo).
+  const [fotoGuia, setFotoGuia] = useState<string | null>(null);
 
   // Un stack navigator real activa, sin que se lo pida, el boton fisico
   // atras de Android y el swipe de iOS -- si no se intercepta, el usuario
@@ -729,8 +733,15 @@ export default function PantallaConfirmando({ navigation }: Props) {
   // Si el backend ya pidio traslado (ver el catch de confirmar()), no se
   // puede reintentar hasta adjuntar la foto -- si no, el segundo intento
   // volveria a fallar con el mismo error.
+  // Sin foto previa (se llego por Buscar) y con cantidades por confirmar: hace
+  // falta la foto de la guia. "Guardar nota" (sin cantidades) no la exige.
+  const necesitaFotoGuia = !evidenciaActual && itemsConCambioCantidad.length > 0;
   const puedeConfirmar =
-    itemsAEnviar.length > 0 && cantidadesValidas && !cargando && (!necesitaTrasladoConfirmar || !!fotoTraslado);
+    itemsAEnviar.length > 0 &&
+    cantidadesValidas &&
+    !cargando &&
+    (!necesitaTrasladoConfirmar || !!fotoTraslado) &&
+    (!necesitaFotoGuia || !!fotoGuia);
   // Cubre tambien BORRAR una nota ya escrita (notaGeneral.trim() !== '' solo
   // no lo detectaria) -- ver notaGeneralOriginal en EntregaContext.
   const notaGeneralCambio = notaGeneral.trim() !== notaGeneralOriginal.trim();
@@ -776,6 +787,43 @@ export default function PantallaConfirmando({ navigation }: Props) {
       format: SaveFormat.WEBP,
     });
     setFotoTraslado(resultado.uri);
+  };
+
+  // Foto de la guia (obligatoria al llegar por Buscar): mismo patron que la
+  // foto de traslado de arriba.
+  const usarFotoGuia = async (resultado: ImagePicker.ImagePickerResult) => {
+    if (!resultado.canceled && resultado.assets[0]) {
+      setFotoGuia(await comprimirParaEnvio(resultado.assets[0].uri));
+    }
+  };
+
+  const tomarFotoGuia = async () => {
+    const permiso = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permiso.granted) {
+      Alert.alert('Permiso requerido', 'Se necesita acceso a la cámara para capturar la guía.');
+      return;
+    }
+    const resultado = await ImagePicker.launchCameraAsync({ quality: 1, allowsEditing: false, exif: false });
+    await usarFotoGuia(resultado);
+  };
+
+  const elegirGuiaDeGaleria = async () => {
+    const permiso = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permiso.granted) {
+      Alert.alert('Permiso requerido', 'Se necesita acceso a las fotos para elegir la guía.');
+      return;
+    }
+    const resultado = await ImagePicker.launchImageLibraryAsync({ quality: 1, allowsEditing: false, exif: false });
+    await usarFotoGuia(resultado);
+  };
+
+  const rotarFotoGuia = async () => {
+    if (!fotoGuia) return;
+    const resultado = await manipulateAsync(fotoGuia, [{ rotate: 90 }], {
+      compress: 0.9,
+      format: SaveFormat.WEBP,
+    });
+    setFotoGuia(resultado.uri);
   };
 
   // Paso 2: confirma lo que cargo el bodeguero por producto (ver
@@ -853,15 +901,27 @@ export default function PantallaConfirmando({ navigation }: Props) {
         setMensaje('Guardando...');
       }
 
+      // Llegando por Buscar la foto de la guia se toma aca: se sube y viaja
+      // como la evidencia de esta confirmacion.
+      let evidenciaUrl = evidenciaActual?.url ?? '';
+      let evidenciaHash = evidenciaActual?.hash ?? '';
+      if (necesitaFotoGuia && fotoGuia) {
+        setMensaje('Subiendo foto de la guía...');
+        const subida = await subirEvidencia(fotoGuia);
+        evidenciaUrl = subida.url;
+        evidenciaHash = subida.hash;
+        setMensaje('Guardando...');
+      }
+
       await confirmarItems(
         entregaId,
         payload,
         empleado.id,
         sede?.id ?? '',
-        // Si se llego por 'buscar' no hay foto nueva -- el backend trata un
-        // string vacio como "no actualizar evidencia" (ver aplicar_actualizacion_items).
-        evidenciaActual?.url ?? '',
-        evidenciaActual?.hash ?? '',
+        // Sin foto (solo nota, o ya habia una) el backend trata un string
+        // vacio como "no actualizar evidencia" (ver aplicar_actualizacion_items).
+        evidenciaUrl,
+        evidenciaHash,
         firmaUrl,
         esFaia,
         notaGeneral,
@@ -1480,6 +1540,56 @@ export default function PantallaConfirmando({ navigation }: Props) {
                 <Text style={styles.badgeEstadoMensaje}>
                   No queda nada pendiente de entregar en este documento.
                 </Text>
+              </View>
+            </View>
+          ) : null}
+
+          {necesitaFotoGuia ? (
+            <View style={styles.tarjeta}>
+              <View style={styles.filaConIcono}>
+                <Ionicons name="camera-outline" size={18} color={ACENTO} />
+                <Text style={styles.etiquetaSeccion}>Foto de la guía (obligatoria)</Text>
+              </View>
+              <Text style={styles.previewSubtexto}>
+                Toma la foto de la guía firmada antes de confirmar la entrega.
+              </Text>
+              {fotoGuia ? (
+                <>
+                  <Pressable onPress={() => setFotoAmpliada(fotoGuia)}>
+                    <Image source={{ uri: fotoGuia }} style={styles.preview} resizeMode="cover" />
+                    <View style={styles.iconoAmpliar}>
+                      <Ionicons name="expand-outline" size={16} color={TEXTO_PRIMARIO} />
+                    </View>
+                  </Pressable>
+                  <Pressable
+                    style={({ pressed }) => [styles.boton, { marginTop: 10 }, pressed && styles.botonPresionado]}
+                    onPress={rotarFotoGuia}
+                  >
+                    <ContenidoBoton icono="reload-outline" texto="Rotar 90°" color={NEUTRAL_400} />
+                  </Pressable>
+                </>
+              ) : (
+                <View style={[styles.preview, styles.previewVacio]}>
+                  <Ionicons name="document-attach-outline" size={36} color={NEUTRAL_400} />
+                  <Text style={styles.previewTexto}>Sin foto de la guía</Text>
+                </View>
+              )}
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Pressable
+                  style={({ pressed }) => [styles.boton, { flex: 1 }, pressed && styles.botonPresionado]}
+                  onPress={tomarFotoGuia}
+                >
+                  <ContenidoBoton
+                    icono={fotoGuia ? 'camera-reverse-outline' : 'camera-outline'}
+                    texto={fotoGuia ? 'Repetir foto' : 'Tomar foto'}
+                  />
+                </Pressable>
+                <Pressable
+                  style={({ pressed }) => [styles.boton, { flex: 1 }, pressed && styles.botonPresionado]}
+                  onPress={elegirGuiaDeGaleria}
+                >
+                  <ContenidoBoton icono="images-outline" texto="Galería" />
+                </Pressable>
               </View>
             </View>
           ) : null}

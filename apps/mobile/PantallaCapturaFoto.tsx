@@ -17,6 +17,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { confirmarItems, procesarEntrega, subirEvidencia, type ResultadoEnvio } from './api';
 import {
   esErrorFacturacionPendiente,
+  esErrorFacturaNoSincronizada,
+  esErrorFotoRequerida,
   esErrorDespachoEnRemisiones,
   esErrorFacturaYaRegistrada,
   esErrorRemisionEnDespachos,
@@ -512,6 +514,25 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
       if (esErrorRolNoAutorizado(err)) {
         setCargando(false);
         Alert.alert('Sin permiso', err.detail, [{ text: 'Entendido' }]);
+        return;
+      }
+
+      // Factura de un tipo que SysCafe pre-crea y todavia no llego: no se
+      // creo nada (ver FacturaAunNoSincronizada) -- se ofrece esperar o
+      // buscarla por numero.
+      if (esErrorFacturaNoSincronizada(err)) {
+        setCargando(false);
+        Alert.alert('Factura aún no llega', err.detail, [
+          { text: 'Entendido' },
+          { text: 'Buscar por número', onPress: () => navigation.navigate('Buscar') },
+        ]);
+        return;
+      }
+
+      // Entrega de SysCafe sin foto de la guia (ver FotoRequerida).
+      if (esErrorFotoRequerida(err)) {
+        setCargando(false);
+        Alert.alert('Falta la foto', err.detail, [{ text: 'Entendido' }]);
         return;
       }
 

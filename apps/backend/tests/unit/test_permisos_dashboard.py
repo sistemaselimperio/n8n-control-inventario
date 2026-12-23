@@ -479,6 +479,7 @@ _PUBLICAS = {
     ("GET", "/entregas/pendientes"),
     ("GET", "/entregas/resumen-hoy"),
     ("GET", "/entregas/buscar"),
+    ("GET", "/entregas/pendientes-syscafe"),
     ("GET", "/entregas/faia"),
     # --- Con sesion OPCIONAL (el dashboard la manda, el movil no): ver
     #     usuario_dashboard_opcional. Documentadas como limitacion conocida.
