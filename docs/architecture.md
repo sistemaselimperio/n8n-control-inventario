@@ -166,7 +166,9 @@ solo biblioteca estándar) lee los DBF de SysCafé en **modo estrictamente de so
 nuevas (tipos configurables: FEI, FEV, EDP, FEG, RSF) que tengan productos de bodega a `POST /syscafe/facturas`
 (header `X-Syscafe-Token`, `SYSCAFE_SYNC_TOKEN` en el backend; sin configurar, 503). Producto de bodega = unidad
 de `ARTICULO` en {BULTO, KILO, LIBRA, CUARTO, ROLLO, @RROBA} o referencia en `productos_bodega_excepciones`
-(`GET /syscafe/excepciones`). El backend (`app/services/syscafe_sync.py`) pre-crea cada factura como `entregas`
+(`GET /syscafe/excepciones`). Las excepciones se administran desde `/creador` (pestaña "Excepciones de bodega"; endpoints
+solo admin `GET/POST /productos-bodega-excepciones` y `PATCH /productos-bodega-excepciones/{referencia}`, sin borrado:
+solo se desactivan, y cada cambio queda en `logs` como `admin_cambio`). El backend (`app/services/syscafe_sync.py`) pre-crea cada factura como `entregas`
 (`origen = 'syscafe'`, `hash_evidencia = 'syscafe:TIPO-NUMERO'`, `estado = 'procesada'`) con sus `entrega_items`
 (`referencia`, todo en `cantidad_pendiente`), con `ON CONFLICT ... DO NOTHING` sobre `(tipo, indicativo_numero)`:
 nunca pisa el avance del operador. Así la foto del bodeguero la encuentra como `actualizable`

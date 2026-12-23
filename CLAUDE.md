@@ -155,7 +155,7 @@ The whole system exists to move one flow reliably (Figure 1 in `docs/architectur
   `cedula` se editan desde `/creador`. Detalle en `docs/architecture.md`.
 - Sincronización con **SysCafé** — `apps/syscafe-agente` (agente local, solo lectura de los DBF) envía facturas nuevas con productos
   de bodega a `POST /syscafe/facturas` (`app/routers/syscafe.py`, token `X-Syscafe-Token` = `SYSCAFE_SYNC_TOKEN`); `app/services/syscafe_sync.py`
-  las pre-crea como entregas pendientes (`origen = 'syscafe'`) para que la foto del bodeguero las encuentre "actualizable". Ver `docs/architecture.md`.
+  las pre-crea como entregas pendientes (`origen = 'syscafe'`) para que la foto del bodeguero las encuentre "actualizable". Ver `docs/architecture.md`. Las excepciones de producto de bodega (`productos_bodega_excepciones`) se administran en `/creador`.
 - `tipos_documento` table (seeded in `ensure_schema()`) — the document types shown to the vision model as
   examples. `app/services/vision.py` keeps the prompt fixed and only fills the examples sentence from the
   active types (in-memory cache ~60 s, fallback to the old hardcoded list). They are a guide, not a closed

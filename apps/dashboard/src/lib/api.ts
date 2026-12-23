@@ -672,6 +672,25 @@ export const actualizarTipoDocumento = (codigo: string,
   cambios: { descripcion?: string; activo?: boolean }
 ) => adminFetch<TipoDocumentoAdmin>(`/tipos-documento/${encodeURIComponent(codigo)}`, { method: "PATCH", body: cambios });
 
+// Excepciones de producto de bodega: referencias de SysCafe que cuentan como
+// producto de bodega aunque su unidad no lo sea. No hay borrado: se desactivan.
+export interface ExcepcionBodegaAdmin {
+  referencia: string;
+  descripcion: string;
+  activo: boolean;
+  creado_at: string | null;
+}
+
+export const fetchExcepcionesBodegaAdmin = () =>
+  adminFetch<ExcepcionBodegaAdmin[]>("/productos-bodega-excepciones");
+export const crearExcepcionBodega = (datos: { referencia: string; descripcion: string }) =>
+  adminFetch<ExcepcionBodegaAdmin>("/productos-bodega-excepciones", { method: "POST", body: datos });
+export const actualizarExcepcionBodega = (referencia: string, cambios: { descripcion?: string; activo?: boolean }) =>
+  adminFetch<ExcepcionBodegaAdmin>(`/productos-bodega-excepciones/${encodeURIComponent(referencia)}`, {
+    method: "PATCH",
+    body: cambios,
+  });
+
 // --- Sesion y usuarios del dashboard (login con roles) -------------------
 
 // POST /dashboard/auth/login -- 401 "Usuario o contraseña incorrectos", 423

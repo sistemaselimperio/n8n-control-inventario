@@ -569,6 +569,9 @@ _SOLO_ADMIN = [
     ("POST", "/tipos-documento"),
     ("PATCH", "/tipos-documento/{codigo}"),
     ("DELETE", "/tipos-documento/{codigo}"),
+    ("GET", "/productos-bodega-excepciones"),
+    ("POST", "/productos-bodega-excepciones"),
+    ("PATCH", "/productos-bodega-excepciones/{referencia}"),
 ]
 
 # Gestion de usuarios del dashboard: solo sesion admin, sin token legacy.

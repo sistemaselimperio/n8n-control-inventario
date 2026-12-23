@@ -49,6 +49,7 @@ _ENTIDAD_LOG = {
     "productos": "producto",
     "receptores_punto": "receptor_punto",
     "empresas": "empresa",
+    "productos_bodega_excepciones": "producto_bodega_excepcion",
 }
 
 _CAMPOS_UUID = ("id", "punto_id")

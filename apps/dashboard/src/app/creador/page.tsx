@@ -24,12 +24,13 @@ import { ModalConfirmarLimpieza } from "@/components/entregas/ModalConfirmarLimp
 import { SeccionSedes } from "@/components/creador/SeccionSedes";
 import { SeccionEmpleados } from "@/components/creador/SeccionEmpleados";
 import { SeccionEmpresas } from "@/components/creador/SeccionEmpresas";
+import { SeccionExcepcionesBodega } from "@/components/creador/SeccionExcepcionesBodega";
 import { SeccionPuntos } from "@/components/creador/SeccionPuntos";
 import { SeccionReceptores } from "@/components/creador/SeccionReceptores";
 import { SeccionTipos } from "@/components/creador/SeccionTipos";
 import { SeccionUsuariosDashboard } from "@/components/creador/SeccionUsuariosDashboard";
 
-type Pestana = "sedes" | "empleados" | "puntos" | "receptores" | "empresas" | "tipos" | "usuarios";
+type Pestana = "sedes" | "empleados" | "puntos" | "receptores" | "empresas" | "tipos" | "excepciones" | "usuarios";
 const PESTANAS: { id: Pestana; etiqueta: string }[] = [
   { id: "sedes", etiqueta: "Sedes" },
   { id: "empleados", etiqueta: "Empleados (bodega)" },
@@ -37,6 +38,7 @@ const PESTANAS: { id: Pestana; etiqueta: string }[] = [
   { id: "receptores", etiqueta: "Receptores de traslados" },
   { id: "empresas", etiqueta: "Empresas" },
   { id: "tipos", etiqueta: "Tipos de documento" },
+  { id: "excepciones", etiqueta: "Excepciones de bodega" },
   { id: "usuarios", etiqueta: "Usuarios del dashboard" },
 ];
 
@@ -105,6 +107,7 @@ export default function CreadorPage() {
       {pestana === "receptores" ? <SeccionReceptores /> : null}
       {pestana === "empresas" ? <SeccionEmpresas /> : null}
       {pestana === "tipos" ? <SeccionTipos /> : null}
+      {pestana === "excepciones" ? <SeccionExcepcionesBodega /> : null}
       {pestana === "usuarios" ? <SeccionUsuariosDashboard /> : null}
 
       {/* Zona de peligro: solo admin (esta pagina ya lo exige). */}
