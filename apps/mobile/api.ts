@@ -507,10 +507,8 @@ export async function confirmarItems(
     nota?: string;
     descripcion?: string;
     cantidad_entregada?: number;
-    // "Entregado en el punto de venta": el backend exige que el item quede en
-    // pendiente 0 y no lo acredita como entrega de bodega.
-    desde_punto_venta?: boolean;
-    // Remisiones: "Entregado en otra bodega" (mismo trato que desde_punto_venta).
+    // Remisiones: "Entregado en otra bodega": el backend exige que el item
+    // quede en pendiente 0 y no lo acredita como entrega de esta bodega.
     desde_otra_bodega?: boolean;
   } & (
     | { cantidad_pendiente: number }

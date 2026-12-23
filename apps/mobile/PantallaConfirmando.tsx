@@ -304,7 +304,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
     flujo,
   } = useEntrega();
   // Solo Remisiones: boton "Se entregó todo" y check "Entregado en otra bodega"
-  // (en lugar del de punto de venta). Despachos queda como siempre.
+  // Despachos no tiene ninguno de los dos.
   const esRemision = flujo === 'remision';
 
   const [firmaBase64, setFirmaBase64] = useState<string | null>(null);
@@ -345,14 +345,12 @@ export default function PantallaConfirmando({ navigation }: Props) {
   const [mostrandoDatosEntrega, setMostrandoDatosEntrega] = useState(false);
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
   const [mensaje, setMensaje] = useState('');
-  // "Entregado en el punto de venta" (por producto): ids de los items marcados.
-  // Quedan como "todo entregado" y se mandan como desde_punto_venta, para que
-  // el backend no los acredite como entrega de bodega. valoresPrevios guarda
-  // lo que habia tipeado para restaurarlo al desmarcar.
-  const [puntoVentaIds, setPuntoVentaIds] = useState<Set<string>>(new Set());
+  // valoresPrevios guarda lo que habia tipeado el bodeguero antes de marcar
+  // "Entregado en otra bodega", para restaurarlo al desmarcar.
   const [valoresPrevios, setValoresPrevios] = useState<Record<string, string>>({});
-  // "Entregado en otra bodega" (solo Remisiones): misma mecanica que el punto
-  // de venta (comparte valoresPrevios), pero se manda como desde_otra_bodega.
+  // "Entregado en otra bodega" (solo Remisiones): ids de los items marcados.
+  // Quedan como "todo entregado" y se mandan como desde_otra_bodega, para que
+  // el backend no los acredite como entrega de esta bodega.
   const [otraBodegaIds, setOtraBodegaIds] = useState<Set<string>>(new Set());
   // necesitaTrasladoConfirmar vive en EntregaContext (no local) -- Buscar y
   // CapturaFoto tambien lo setean, ANTES de llegar aca, cuando el backend ya
@@ -647,27 +645,9 @@ export default function PantallaConfirmando({ navigation }: Props) {
     actualizarValorItem(item.id, marcado ? '' : completo);
   };
 
-  // Check "Entregado en el punto de venta" de un item: al marcarlo se guarda
+  // Check "Entregado en otra bodega" (solo Remisiones): al marcarlo se guarda
   // lo tipeado y el item queda en su valor de "todo entregado"; al desmarcarlo
   // se restaura (o queda vacio, como alternarTodoEntregado).
-  const alternarPuntoVenta = (item: ItemFormulario) => {
-    if (!situacion) return;
-    if (!puntoVentaIds.has(item.id)) {
-      setValoresPrevios((prev) => ({ ...prev, [item.id]: item.valor }));
-      setPuntoVentaIds((prev) => new Set(prev).add(item.id));
-      actualizarValorItem(item.id, String(valorTodoEntregado(item, situacion)));
-    } else {
-      setPuntoVentaIds((prev) => {
-        const siguiente = new Set(prev);
-        siguiente.delete(item.id);
-        return siguiente;
-      });
-      actualizarValorItem(item.id, valoresPrevios[item.id] ?? '');
-    }
-  };
-
-  // Check "Entregado en otra bodega" (solo Remisiones): igual que
-  // alternarPuntoVenta pero con su propio set.
   const alternarOtraBodega = (item: ItemFormulario) => {
     if (!situacion) return;
     if (!otraBodegaIds.has(item.id)) {
@@ -685,8 +665,8 @@ export default function PantallaConfirmando({ navigation }: Props) {
   };
 
   // Boton "Se entregó todo" (solo Remisiones): deja todos los items no
-  // bloqueados en su valor de "todo entregado" y limpia las marcas de punto de
-  // venta / otra bodega (cuentan como entregados por esta bodega). No guarda:
+  // bloqueados en su valor de "todo entregado" y limpia las marcas de otra
+  // bodega (cuentan como entregados por esta bodega). No guarda:
   // el bodeguero revisa y confirma con el boton de siempre.
   const marcarTodoEntregado = () => {
     if (!situacion) return;
@@ -695,7 +675,6 @@ export default function PantallaConfirmando({ navigation }: Props) {
     setItems((prev) =>
       prev.map((item) => (ids.has(item.id) ? { ...item, valor: String(valorTodoEntregado(item, sit)) } : item)),
     );
-    setPuntoVentaIds((prev) => new Set([...prev].filter((id) => !ids.has(id))));
     setOtraBodegaIds((prev) => new Set([...prev].filter((id) => !ids.has(id))));
   };
 
@@ -853,7 +832,6 @@ export default function PantallaConfirmando({ navigation }: Props) {
         if (situacion === 'actualizable' && esBloqueado(item, situacion)) {
           return { id: item.id, nota, descripcion };
         }
-        const desdePuntoVenta = puntoVentaIds.has(item.id) ? true : undefined;
         const desdeOtraBodega = otraBodegaIds.has(item.id) ? true : undefined;
         return situacion === 'nueva'
           ? {
@@ -861,7 +839,6 @@ export default function PantallaConfirmando({ navigation }: Props) {
               cantidad_pendiente: Number(item.valor.trim()),
               nota,
               descripcion,
-              desde_punto_venta: desdePuntoVenta,
               desde_otra_bodega: desdeOtraBodega,
             }
           : {
@@ -869,7 +846,6 @@ export default function PantallaConfirmando({ navigation }: Props) {
               entregado_hoy: Number(item.valor.trim()),
               nota,
               descripcion,
-              desde_punto_venta: desdePuntoVenta,
               desde_otra_bodega: desdeOtraBodega,
             };
       });
@@ -1038,10 +1014,9 @@ export default function PantallaConfirmando({ navigation }: Props) {
             const bloqueado = situacion ? esBloqueado(item, situacion) : false;
             const tope = situacion ? topeValor(item, situacion) : 0;
             const valorTexto = item.valor.trim();
-            const enPuntoVenta = !bloqueado && puntoVentaIds.has(item.id);
             const enOtraBodega = !bloqueado && otraBodegaIds.has(item.id);
-            // Cualquiera de las dos marcas "no acreditadas" bloquea el input.
-            const enNoAcreditado = enPuntoVenta || enOtraBodega;
+            // La marca "no acreditada" (otra bodega) bloquea el input.
+            const enNoAcreditado = enOtraBodega;
             const marcadoTodoEntregado =
               !bloqueado && !enNoAcreditado && situacion !== null && valorTexto === String(valorTodoEntregado(item, situacion));
             // Se avisa en el momento, sin esperar el error del servidor --
@@ -1414,7 +1389,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
                   </Pressable>
                 )}
 
-                {bloqueado ? null : esRemision ? (
+                {bloqueado || !esRemision ? null : (
                   <Pressable
                     onPress={() => alternarOtraBodega(item)}
                     hitSlop={8}
@@ -1427,26 +1402,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
                       Entregado en otra bodega
                     </Text>
                   </Pressable>
-                ) : (
-                  <Pressable
-                    onPress={() => alternarPuntoVenta(item)}
-                    hitSlop={8}
-                    style={[styles.checkboxFila, estilosItem.checkboxFila, enPuntoVenta && estilosItem.checkboxFilaMarcada]}
-                  >
-                    <View style={[styles.checkboxCaja, enPuntoVenta && styles.checkboxCajaMarcada]}>
-                      {enPuntoVenta ? <Ionicons name="checkmark" size={16} color={TEXTO_SOBRE_ACENTO} /> : null}
-                    </View>
-                    <Text style={[styles.checkboxTexto, enPuntoVenta && estilosItem.checkboxTextoMarcado]}>
-                      Entregado en el punto de venta
-                    </Text>
-                  </Pressable>
                 )}
-                {enPuntoVenta ? (
-                  <View style={styles.filaConIcono}>
-                    <Ionicons name="information-circle-outline" size={13} color={NEUTRAL_500} />
-                    <Text style={styles.previewSubtexto}>No se registra como entrega de bodega.</Text>
-                  </View>
-                ) : null}
                 {enOtraBodega ? (
                   <View style={styles.filaConIcono}>
                     <Ionicons name="information-circle-outline" size={13} color={NEUTRAL_500} />
