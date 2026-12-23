@@ -14,10 +14,7 @@ export type ContextoError =
   | 'firma'
   | 'entrega'
   | 'devolucion'
-  | 'no_entregado'
-  | 'traslado'
-  | 'talonario'
-  | 'factura_faltante';
+  | 'no_entregado';
 
 const MENSAJE_SERVIDOR = 'Error del servidor. Intenta de nuevo en unos minutos.';
 const MENSAJE_SESION = 'PIN incorrecto o sesión no válida.';
@@ -34,13 +31,6 @@ const MENSAJES_POR_CONTEXTO: Record<ContextoError, string> = {
   entrega: 'No se pudo procesar la entrega. Intentá de nuevo.',
   devolucion: 'No se pudo registrar la devolución. Intentá de nuevo.',
   no_entregado: 'No se pudo registrar el producto como no entregado. Intentá de nuevo.',
-  // Cubre crear el traslado y confirmar la recepcion -- los dos caminos del
-  // flujo de Traslados que llaman a mensajeError (ver PantallaTraslado*.tsx).
-  traslado: 'No se pudo procesar el traslado. Intenta de nuevo.',
-  // Configurar o anular una hoja del talonario (ver PantallaTrasladoInicio.tsx).
-  talonario: 'No se pudo actualizar el talonario. Intenta de nuevo.',
-  // Cubre reportar y descartar una factura faltante (ver PantallaFacturasFaltantes.tsx).
-  factura_faltante: 'No se pudo procesar el reporte de factura. Intenta de nuevo.',
 };
 
 const MENSAJE_GENERICO = 'Ocurrió un error. Intenta de nuevo.';
@@ -120,76 +110,9 @@ export function esErrorRolNoAutorizado(err: unknown): boolean {
   return esErrorHttp(err) && err.status === 403 && typeof err.detail === 'string';
 }
 
-// Caso puntual de punto_venta: fotografio una factura que ya habia
-// registrado antes (ver FacturaYaRegistrada en duplicates.py) -- una
-// factura se factura una sola vez. Igual que esErrorFacturacionPendiente,
-// se queda en Captura sin mostrar el modal de exito (no hay nada nuevo).
-export function esErrorFacturaYaRegistrada(err: unknown): boolean {
-  return (
-    esErrorHttp(err) &&
-    err.status === 409 &&
-    typeof err.detail === 'string' &&
-    err.detail.includes('ya fue registrada')
-  );
-}
-
-export const MENSAJE_FACTURA_YA_REGISTRADA = 'Esta factura ya fue registrada. No hace falta volver a fotografiarla.';
-
-// Casos puntuales de POST /facturas-faltantes (409): el reporte no hace falta
-// porque punto de venta ya subio la factura, o porque ya hay un reporte
-// pendiente de esa misma factura. Mismo criterio que esErrorFacturaYaRegistrada.
-export function esErrorFacturaYaReportada(err: unknown): boolean {
-  return (
-    esErrorHttp(err) &&
-    err.status === 409 &&
-    typeof err.detail === 'string' &&
-    err.detail.includes('ya fue reportada')
-  );
-}
-
-export function esErrorFacturaYaSubida(err: unknown): boolean {
-  return (
-    esErrorHttp(err) &&
-    err.status === 409 &&
-    typeof err.detail === 'string' &&
-    err.detail.includes('ya fue subida')
-  );
-}
-
-// POST /facturas-faltantes/{id}/marcar-subida (409): el mostrador dijo "ya la
-// subi" pero esa factura todavia no esta en entregas (FacturaNoRegistrada).
-export function esErrorFacturaNoRegistrada(err: unknown): boolean {
-  return (
-    esErrorHttp(err) &&
-    err.status === 409 &&
-    typeof err.detail === 'string' &&
-    err.detail.includes('todavía no aparece')
-  );
-}
-
-export const MENSAJE_FACTURA_YA_REPORTADA = 'Esa factura ya fue reportada y sigue pendiente. El punto de venta ya fue avisado.';
-
-export const MENSAJE_FACTURA_YA_SUBIDA = 'Esa factura ya fue subida por el punto de venta. Puedes consultarla y despacharla.';
-
-// Caso puntual de RecepcionTraslado: alguien mas ya confirmo la recepcion de
-// este traslado (ver TrasladoYaRecibido en app/services/traslados_puntos.py
-// -- 409, no 422, es un conflicto de estado). Mismo criterio que
-// esErrorFacturaYaRegistrada de arriba.
-export function esErrorTrasladoYaRecibido(err: unknown): boolean {
-  return (
-    esErrorHttp(err) &&
-    err.status === 409 &&
-    typeof err.detail === 'string' &&
-    err.detail.includes('ya fue recibido')
-  );
-}
-
-export const MENSAJE_TRASLADO_YA_RECIBIDO = 'Este traslado ya fue recibido.';
-
 // Caso puntual al CONFIRMAR (no al crear): el documento pertenece a otra
 // sede y la que esta confirmando no adjunto un traslado valido (ver
-// NecesitaTrasladoParaConfirmar en duplicates.py) -- a diferencia de los
-// casos de arriba, este SI trae datos que hacen falta (tipo/indicativo) para
+// NecesitaTrasladoParaConfirmar en duplicates.py) -- este SI trae datos que hacen falta (tipo/indicativo) para
 // mostrar la tarjeta de traslado, por eso devuelve el payload en vez de solo
 // un booleano. El backend manda `detail` como objeto (no texto) para este
 // caso puntual -- distinto del resto de los errores de este archivo.
@@ -225,11 +148,6 @@ export function mensajeError(err: unknown, contexto?: ContextoError): string {
     if ((status === 404 || status === 422) && typeof detail === 'string' && detail.trim()) {
       // Ya son mensajes de negocio escritos a mano en el backend
       // (ExtraccionFallida, CantidadInvalida, "no se encontro ese documento", etc.).
-      return detail;
-    }
-    // 409 del talonario (sin talonario, agotado, o la hoja ya la uso otra
-    // persona): el detail ya dice que hoja toca ahora, se muestra tal cual.
-    if (status === 409 && (contexto === 'traslado' || contexto === 'talonario') && typeof detail === 'string' && detail.trim()) {
       return detail;
     }
     return mensajePorContexto(contexto);

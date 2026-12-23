@@ -77,7 +77,7 @@ const ALTO_TAB_BAR = 62;
 // bottom-tabs (49 + inset) no alcanza con el marginVertical del recuadro: el
 // nombre de la tab se desborda hacia abajo y, con la navegacion de 3 botones
 // de Android, queda tapado por esa barra. Lo usan Navegacion.tsx y los
-// setOptions de EntregaContext/TrasladoContext (que reemplazan tabBarStyle
+// setOptions de EntregaContext (que reemplazan tabBarStyle
 // entero, asi que tambien tienen que llevar el alto).
 export function useEstiloTabBar() {
   // Memoizado: los contexts lo usan como dependencia de un useEffect que

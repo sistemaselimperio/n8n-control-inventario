@@ -42,15 +42,14 @@ import {
 // pero nunca se abre el PIN de nadie solo: siempre se toca el nombre.
 type PasoLogin = 'elegir' | 'pin';
 
-// Default de cargarUsuarios (Despachos): 'faia_viewer' es de solo lectura de
+// Default de cargarUsuarios (Despachos): 'punto_venta' (mostrador) ya no usa
+// la app, y 'faia_viewer' es de solo lectura de
 // fotos (panel /faia del dashboard, en el navegador) -- no tiene nada que
 // hacer en esta app (el login ya lo rechaza si se cuela, ver ingresar() mas
-// abajo), asi que ni se lo ofrece como opcion en la lista de personal.
-// Este filtro es especifico de Despachos -- Traslados manda su propio
-// cargarUsuarios (ver PantallaEntrada.tsx) sin este criterio.
+// abajo), asi que ni se les ofrece como opcion en la lista de personal.
 async function cargarEmpleadosDespachos(sedeId: string): Promise<UsuarioLogin[]> {
   const lista = await fetchEmpleados(sedeId);
-  return lista.filter((e) => e.rol !== 'faia_viewer');
+  return lista.filter((e) => e.rol !== 'faia_viewer' && e.rol !== 'punto_venta');
 }
 
 type AccionExtra = { texto: string; icono: keyof typeof Ionicons.glyphMap; onPress: () => void };
@@ -284,7 +283,12 @@ export default function PantallaLogin({
       // (rol es opcional en UsuarioLogin): en Traslados el usuario logueado
       // no tiene rol, asi que esta condicion simplemente nunca se cumple ahi.
       if (empleado.rol === 'faia_viewer') {
-        fallar('Este usuario es solo para ver fotos FAIA -- entrá desde el panel en la computadora.');
+        fallar('Este usuario es solo para ver fotos FAIA -- entra desde el panel en la computadora.');
+        return;
+      }
+      // El mostrador (punto_venta) ya no usa la app: se corta igual que faia_viewer.
+      if (empleado.rol === 'punto_venta') {
+        fallar('Este usuario ya no usa la app -- el mostrador trabaja desde el panel web.');
         return;
       }
       if (rolesPermitidos && (!empleado.rol || !rolesPermitidos.includes(empleado.rol))) {

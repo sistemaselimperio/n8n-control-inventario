@@ -1,6 +1,5 @@
-// Recuerda en el celular el ultimo acceso exitoso (area + quien entro en cada
-// area) para que al abrir la app ya esten elegidas su area y su sede, sin
-// volver a elegirlas. Solo se guardan ids y el largo del
+// Recuerda en el celular el ultimo acceso exitoso (quien entro y en que sede)
+// para que al abrir la app ya este elegida su sede, sin volver a elegirla. Solo se guardan ids y el largo del
 // PIN (para entrar al completar los digitos, sin tocar "Ingresar") -- nunca
 // el PIN ni la sesion: siempre hay que escribir el PIN para entrar.
 //
@@ -14,11 +13,10 @@ import type { TipoSesion } from './SesionContext';
 export type UsuarioRecordado = { lugarId: string; usuarioId: string; largoPin?: number };
 
 export type RecuerdoLogin = {
-  area: TipoSesion | null;
   usuarios: Partial<Record<TipoSesion, UsuarioRecordado>>;
 };
 
-export const RECUERDO_VACIO: RecuerdoLogin = { area: null, usuarios: {} };
+export const RECUERDO_VACIO: RecuerdoLogin = { usuarios: {} };
 
 const ruta = () => (FileSystem.documentDirectory ? `${FileSystem.documentDirectory}recuerdo-login.json` : null);
 
@@ -31,7 +29,10 @@ export async function leerRecuerdo(): Promise<RecuerdoLogin> {
     const info = await FileSystem.getInfoAsync(archivo);
     if (!info.exists) return RECUERDO_VACIO;
     const datos = JSON.parse(await FileSystem.readAsStringAsync(archivo));
-    return { area: datos?.area ?? null, usuarios: datos?.usuarios ?? {} };
+    // Instalaciones viejas pueden traer `area` y un usuario de 'punto': se
+    // ignoran, solo se conserva lo del bodeguero.
+    const bodega = datos?.usuarios?.bodega;
+    return { usuarios: bodega ? { bodega } : {} };
   } catch {
     return RECUERDO_VACIO;
   }

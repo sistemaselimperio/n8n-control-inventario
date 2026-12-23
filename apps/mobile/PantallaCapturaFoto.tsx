@@ -3,7 +3,7 @@
 // punto de entrada tanto para un documento nuevo como para re-escanear uno
 // existente.
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -14,18 +14,16 @@ import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
-import { confirmarItems, procesarEntrega, subirEvidencia, type ResultadoEnvio } from './api';
+import { procesarEntrega, subirEvidencia } from './api';
 import {
   esErrorFacturacionPendiente,
   esErrorFacturaNoSincronizada,
   esErrorFotoRequerida,
   esErrorDespachoEnRemisiones,
-  esErrorFacturaYaRegistrada,
   esErrorRemisionEnDespachos,
   esErrorRolNoAutorizado,
   MENSAJE_DESPACHO_EN_REMISIONES,
   MENSAJE_FACTURACION_PENDIENTE,
-  MENSAJE_FACTURA_YA_REGISTRADA,
   MENSAJE_REMISION_EN_DESPACHOS,
   mensajeError,
 } from './errorMessages';
@@ -33,7 +31,6 @@ import { comprimirParaEnvio, formatearIdentificador, HeaderEntrega, useEntrega }
 import {
   ACENTO,
   ContenidoBoton,
-  ESTADO_INFO,
   FUENTE_BODY,
   FUENTE_BODY_SEMI,
   NEUTRAL_400,
@@ -44,7 +41,6 @@ import {
   TEXTO_PRIMARIO,
   TEXTO_SOBRE_ACENTO,
 } from './tema';
-import TarjetaFacturasPorSubir from './TarjetaFacturasPorSubir';
 import type { DespachosStackParamList } from './Navegacion';
 
 type Props = NativeStackScreenProps<DespachosStackParamList, 'Captura'>;
@@ -202,21 +198,6 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
   } | null>(null);
   const [fotoTraslado, setFotoTraslado] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState('');
-  // Solo se usa para punto_venta -- ver enviar(). Ese rol no pasa por
-  // Confirmando (no carga cantidades, no consulta facturas): factura,
-  // ve este modal con lo que quedo registrado, y listo para la proxima foto.
-  const [resultadoPuntoVenta, setResultadoPuntoVenta] = useState<ResultadoEnvio | null>(null);
-  // Switch "Es FAIA" DENTRO del modal -- punto_venta es quien lo marca (el
-  // bodeguero lo ve de solo lectura en PantallaConfirmando, ver ese
-  // archivo). Como el modal solo aparece para una entrega recien creada
-  // (FacturaYaRegistrada bloquea que punto_venta vuelva a ver una que ya
-  // existe), siempre arranca en false -- no hace falta precargar nada.
-  const [modalEsFaia, setModalEsFaia] = useState(false);
-  const [guardandoFaia, setGuardandoFaia] = useState(false);
-  // Sube cada vez que punto_venta registra una factura: le dice a
-  // TarjetaFacturasPorSubir que recargue (el backend pudo cerrar un aviso).
-  const [recargaFacturasPorSubir, setRecargaFacturasPorSubir] = useState(0);
-
   const usarResultado = async (resultado: ImagePicker.ImagePickerResult) => {
     if (!resultado.canceled && resultado.assets[0]) {
       setFoto(await comprimirParaEnvio(resultado.assets[0].uri));
@@ -315,38 +296,6 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
     setFotoTraslado(resultado.uri);
   };
 
-  // Cierra el modal de punto_venta. Si marco el switch, guarda el flag antes
-  // de cerrar (PATCH /entregas/{id}/items con items:[] -- solo toca es_faia,
-  // el backend rechaza a punto_venta si el request trajera algun item, ver
-  // aplicar_actualizacion_items). Si algo falla se queda en el modal para
-  // reintentar, no se pierde el toggle.
-  const cerrarModalPuntoVenta = async () => {
-    if (!modalEsFaia || !resultadoPuntoVenta?.id || !empleado || !sedeSeleccionada) {
-      setResultadoPuntoVenta(null);
-      setModalEsFaia(false);
-      return;
-    }
-    setGuardandoFaia(true);
-    try {
-      await confirmarItems(
-        resultadoPuntoVenta.id,
-        [],
-        empleado.id,
-        sedeSeleccionada.id,
-        evidenciaActual?.url ?? '',
-        evidenciaActual?.hash ?? '',
-        undefined,
-        true
-      );
-      setResultadoPuntoVenta(null);
-      setModalEsFaia(false);
-    } catch (err) {
-      Alert.alert('No se pudo guardar', mensajeError(err, 'entrega'), [{ text: 'Entendido' }]);
-    } finally {
-      setGuardandoFaia(false);
-    }
-  };
-
   // Paso 1: sube la foto y le pide al backend que identifique el documento.
   // Si ya se adjunto una foto de traslado (necesitaTraslado de un intento
   // anterior), se sube y se reenvia junto con la evidencia -- pero la
@@ -417,20 +366,6 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
 
       setNecesitaTraslado(null);
       setFotoTraslado(null);
-
-      if (empleado.rol === 'punto_venta') {
-        // Punto de venta factura y listo -- sin Confirmando (no carga
-        // cantidades, no consulta facturas existentes). El modal de abajo
-        // muestra lo que quedo registrado; al cerrarlo queda lista la
-        // pantalla para la proxima foto.
-        setFoto(null);
-        setDocumentoIdentificado(null);
-        setMensaje('');
-        setModalEsFaia(false);
-        setResultadoPuntoVenta(resultado);
-        setRecargaFacturasPorSubir((n) => n + 1);
-        return;
-      }
 
       setEntregaId(resultado.id);
       setSituacion(resultado.situacion);
@@ -541,23 +476,8 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
       // para reintentar mas tarde en vez de navegar a Resultado.
       if (esErrorFacturacionPendiente(err)) {
         setCargando(false);
-        Alert.alert('Pedido no facturado', MENSAJE_FACTURACION_PENDIENTE, [
-          { text: 'Entendido' },
-          // Atajo para avisar al mostrador que falta esta factura.
-          { text: 'Avisar al punto de venta', onPress: () => navigation.navigate('FacturasFaltantes') },
-        ]);
+        Alert.alert('Pedido no facturado', MENSAJE_FACTURACION_PENDIENTE, [{ text: 'Entendido' }]);
         return; // se queda en Captura, foto sigue puesta, listo para repetir
-      }
-
-      // punto_venta re-fotografio una factura que ya habia registrado (ver
-      // FacturaYaRegistrada) -- a diferencia de los dos casos de arriba, no
-      // hay nada que reintentar: se limpia la foto para la proxima, no el
-      // modal de exito (no hay nada nuevo que mostrar).
-      if (esErrorFacturaYaRegistrada(err)) {
-        setCargando(false);
-        setFoto(null);
-        Alert.alert('Factura repetida', MENSAJE_FACTURA_YA_REGISTRADA, [{ text: 'Entendido' }]);
-        return;
       }
 
       setEstadoFinal('error');
@@ -580,11 +500,6 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
 
   // Si necesitaTraslado esta activo (el tipo leido pertenece a otra sede),
   // hace falta tambien la foto del traslado para poder reenviar.
-  // Bodegueros (no el mostrador) en Despachos pueden avisar de una factura no
-  // subida; las remisiones nunca requieren factura.
-  const puedeReportarFactura = !esRemision && !!empleado && empleado.rol !== 'punto_venta';
-  const esMostrador = !esRemision && empleado?.rol === 'punto_venta';
-
   const puedeEnviar = !!foto && !!sedeSeleccionada && !cargando && (!necesitaTraslado || !!fotoTraslado);
 
   // Sin borde inferior: la barra de tabs ya suma ese inset (si no, queda
@@ -597,15 +512,6 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
         showsVerticalScrollIndicator={false}
       >
         <HeaderEntrega />
-
-        {/* Avisos de los bodegueros de la sede -- se oculta sola si no hay. */}
-        {esMostrador && empleado && sedeSeleccionada ? (
-          <TarjetaFacturasPorSubir
-            sedeId={sedeSeleccionada.id}
-            empleadoId={empleado.id}
-            recargarClave={recargaFacturasPorSubir}
-          />
-        ) : null}
 
         <View style={styles.tarjeta}>
           <View style={styles.filaConIcono}>
@@ -717,117 +623,24 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
               <Text style={estilosFoto.botonSecundarioTexto}>{foto ? 'Cambiar de galería' : 'Galería'}</Text>
             </Pressable>
 
-            {empleado?.rol !== 'punto_venta' ? (
-              <Pressable
-                disabled={cargando}
-                style={({ pressed }) => [estilosFoto.botonSecundario, pressed && styles.botonPresionado]}
-                onPress={() => {
-                  setMensaje('');
-                  navigation.navigate('Buscar');
-                }}
-              >
-                <Ionicons name="search-outline" size={18} color={NEUTRAL_400} />
-                <Text style={estilosFoto.botonSecundarioTexto}>{esRemision ? 'Consultar remisión' : 'Consultar factura'}</Text>
-              </Pressable>
-            ) : null}
-          </View>
-
-          {puedeReportarFactura ? (
             <Pressable
               disabled={cargando}
               style={({ pressed }) => [estilosFoto.botonSecundario, pressed && styles.botonPresionado]}
-              onPress={() => navigation.navigate('FacturasFaltantes')}
+              onPress={() => {
+                setMensaje('');
+                navigation.navigate('Buscar');
+              }}
             >
-              <Ionicons name="alert-circle-outline" size={18} color={NEUTRAL_400} />
-              <Text style={estilosFoto.botonSecundarioTexto}>Factura no subida</Text>
+              <Ionicons name="search-outline" size={18} color={NEUTRAL_400} />
+              <Text style={estilosFoto.botonSecundarioTexto}>{esRemision ? 'Consultar remisión' : 'Consultar factura'}</Text>
             </Pressable>
-          ) : null}
+          </View>
         </View>
       </ScrollView>
 
-      {resultadoPuntoVenta ? (
-        <Modal
-          visible
-          animationType="fade"
-          transparent
-          statusBarTranslucent
-          onRequestClose={() => setResultadoPuntoVenta(null)}
-        >
-          <View style={estilosModalFactura.fondo}>
-            <View style={[styles.tarjeta, estilosModalFactura.tarjeta]}>
-              <View style={styles.filaConIcono}>
-                <Ionicons
-                  name={ESTADO_INFO[resultadoPuntoVenta.estado].icono}
-                  size={20}
-                  color={ESTADO_INFO[resultadoPuntoVenta.estado].color}
-                />
-                <Text style={[styles.etiquetaSeccion, { color: ESTADO_INFO[resultadoPuntoVenta.estado].color }]}>
-                  {ESTADO_INFO[resultadoPuntoVenta.estado].texto}
-                </Text>
-              </View>
-              <Text style={styles.badgeIdentificador}>
-                {formatearIdentificador(resultadoPuntoVenta.tipo, resultadoPuntoVenta.indicativo_numero)}
-              </Text>
-              <View style={estilosModalFactura.listaItems}>
-                {resultadoPuntoVenta.items.map((item) => (
-                  <View key={item.id} style={estilosModalFactura.filaItem}>
-                    <Text style={styles.previewSubtexto}>{item.descripcion}</Text>
-                    <Text style={styles.previewSubtexto}>{item.cantidad_pendiente}</Text>
-                  </View>
-                ))}
-              </View>
-              {/* Punto de venta es quien marca FAIA (el bodeguero lo ve de
-                  solo lectura en PantallaConfirmando) -- mismo patron visual
-                  de checkbox que el resto de la app. FAIA es un concepto
-                  exclusivo de Polo Sur (codigo "SEDE-02", ver _TIPO_SEDE_DUENA
-                  en el backend para el mismo criterio de comparar por codigo
-                  y no por nombre) -- Mostrador Centro ni ve el switch. */}
-              {sedeSeleccionada?.codigo === 'SEDE-02' ? (
-                <Pressable
-                  onPress={() => setModalEsFaia((v) => !v)}
-                  hitSlop={8}
-                  style={[styles.checkboxFila, estilosModalFactura.checkboxFaia]}
-                >
-                  <View style={[styles.checkboxCaja, modalEsFaia && styles.checkboxCajaMarcada]}>
-                    {modalEsFaia ? <Ionicons name="checkmark" size={16} color={TEXTO_SOBRE_ACENTO} /> : null}
-                  </View>
-                  <Text style={styles.checkboxTexto}>Es FAIA</Text>
-                </Pressable>
-              ) : null}
-              <Pressable
-                disabled={guardandoFaia}
-                style={({ pressed }) => [
-                  styles.boton,
-                  styles.botonPrimario,
-                  estilosModalFactura.botonListo,
-                  guardandoFaia && styles.botonDeshabilitado,
-                  pressed && !guardandoFaia && styles.botonPresionado,
-                ]}
-                onPress={cerrarModalPuntoVenta}
-              >
-                <ContenidoBoton color={TEXTO_SOBRE_ACENTO} icono="checkmark-circle-outline" texto={guardandoFaia ? 'Guardando...' : 'Listo'} />
-              </Pressable>
-            </View>
-          </View>
-        </Modal>
-      ) : null}
     </SafeAreaView>
   );
 }
-
-const estilosModalFactura = StyleSheet.create({
-  fondo: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  tarjeta: { gap: 4 },
-  listaItems: { gap: 6, marginTop: 8, marginBottom: 4 },
-  filaItem: { flexDirection: 'row', justifyContent: 'space-between' },
-  checkboxFaia: { marginTop: 4 },
-  botonListo: { marginTop: 10 },
-});
 
 const estilosFoto = StyleSheet.create({
   vacio: {

@@ -2,12 +2,11 @@
 // PantallaEntrada.tsx). Con los colores del logo de la empresa (MARCA en
 // vidrio.tsx), pero con un diseño propio, distinto del login:
 //   - Encabezado en degradado cielo -> azul con esquinas redondeadas: marca,
-//     conexion con el backend, saludo, sede/punto, calendario con el dia y
+//     conexion con el backend, saludo, sede, calendario con el dia y
 //     las cifras de lo registrado hoy.
 //     Fondo con lineas diagonales quietas (ver FondoEncabezado) -- antes se
 //     desplazaban y tenian un destello de luz; se quito la animacion.
-//   - Debajo, sobre azul noche: pendientes del area como mosaicos con el
-//     numero grande en dorado, consejo del dia, soporte y version instalada
+//   - Debajo, sobre azul noche: consejo del dia, soporte y version instalada
 //     (para saber si se puede trabajar y, en soporte, que version tiene).
 //
 // Algunas piezas (Presionable, useEntrada, saludo, SOPORTE...) las reusan
@@ -31,19 +30,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Updates from 'expo-updates';
 
-import {
-  API_BASE_URL,
-  fetchFacturasFaltantes,
-  fetchFacturasYaSubidas,
-  fetchResumenHoy,
-} from './api';
-import type { TabsParamList } from './Navegacion';
-import { lugarSesion, tieneAcceso, useSesion, type Sesion } from './SesionContext';
+import { API_BASE_URL, fetchResumenHoy } from './api';
+import { lugarSesion, tieneAcceso, useSesion } from './SesionContext';
 import {
   FUENTE_BODY,
   FUENTE_BODY_BOLD,
@@ -421,7 +413,7 @@ function CarruselConsejos({ reducirMovimiento }: { reducirMovimiento: boolean })
 }
 
 // Lo registrado hoy por el bodeguero en su sede, como cifras dentro del
-// encabezado -- solo bodega (los puntos no registran documentos).
+// encabezado.
 // Se recarga cada vez que se vuelve a Inicio; si falla la red no se muestra
 // (mismo criterio que Pendientes).
 function CifrasHoy() {
@@ -461,140 +453,6 @@ function CifrasHoy() {
           <Text style={estilos.cifraNumero}>{c.numero}</Text>
         </View>
       ))}
-    </View>
-  );
-}
-
-// Un mosaico de Pendientes: que falta, cuantos y a donde lleva tocarlo.
-type Pendiente = {
-  clave: string;
-  texto: string;
-  cantidad: number;
-  icono: keyof typeof Ionicons.glyphMap;
-  abrir: (nav: BottomTabNavigationProp<TabsParamList>) => void;
-};
-
-// Lo pendiente del area de la sesion, con los mismos endpoints que usan esas
-// pantallas (bandeja de recepcion, novedades) salvo bodega, que usa su propio
-// conteo (GET /entregas/pendientes) para no bajar todas las entregas.
-// Bodega: estado de las facturas que su sede reporto como no subidas al punto
-// de venta (ver PantallaFacturasFaltantes.tsx) -- las que siguen esperando y
-// las que el mostrador ya subio en las ultimas 24 h. Informativo: se muestran
-// siempre, aunque esten en 0. Reemplaza a los antiguos "Despachos/Remisiones
-// por entregar".
-async function filasBodega(sedeId: string): Promise<Pendiente[]> {
-  const [reportadas, subidas] = await Promise.all([
-    fetchFacturasFaltantes(sedeId, { vista: 'sede' }),
-    fetchFacturasYaSubidas(sedeId),
-  ]);
-  const abrir = (nav: BottomTabNavigationProp<TabsParamList>) =>
-    nav.navigate('Despachos', { screen: 'FacturasFaltantes' });
-  return [
-    {
-      clave: 'facturas_sin_subir',
-      texto: 'Facturas sin subir',
-      // Solo las que reporto esta sede (vista 'sede' tambien trae las que
-      // otra sede le reporto a esta, que son tarea de su mostrador).
-      cantidad: reportadas.filter((f) => (f.sede_reporta_id ?? f.sede_id) === sedeId).length,
-      icono: 'hourglass-outline',
-      abrir,
-    },
-    {
-      clave: 'facturas_ya_subidas',
-      texto: 'Ya subidas (24 h)',
-      cantidad: subidas.length,
-      icono: 'checkmark-done-outline',
-      abrir,
-    },
-  ];
-}
-
-// Mostrador (punto_venta): no despacha, pero si tiene algo pendiente propio --
-// las facturas que los bodegueros de su sede reportaron como no subidas.
-async function filasMostrador(sedeId: string): Promise<Pendiente[]> {
-  const lista = await fetchFacturasFaltantes(sedeId, { vista: 'destino' });
-  return [
-    {
-      clave: 'facturas_por_subir',
-      texto: 'Facturas por subir',
-      cantidad: lista.length,
-      icono: 'document-text-outline',
-      abrir: (nav) => nav.navigate('Despachos', { screen: 'Captura' }),
-    },
-  ];
-}
-
-async function cargarPendientes(sesion: Sesion): Promise<Pendiente[]> {
-  switch (sesion.tipo) {
-    case 'bodega':
-      if (sesion.empleado.rol === 'punto_venta') return filasMostrador(sesion.sede.id);
-      return filasBodega(sesion.sede.id);
-    case 'punto':
-      // Traslados esta oculto a proposito: no se consulta ni se enlaza desde Inicio.
-      return [];
-  }
-}
-
-// Pendientes del area como mosaicos -- se recargan cada vez que se vuelve a
-// Inicio. Si falla la red no se muestra nada: el aviso de conexion de arriba
-// ya lo explica, no hace falta un segundo error.
-function Pendientes() {
-  const { sesion } = useSesion();
-  const navigation = useNavigation<BottomTabNavigationProp<TabsParamList>>();
-  const [pendientes, setPendientes] = useState<Pendiente[] | null>(null);
-  useFocusEffect(
-    useCallback(() => {
-      // Los mostradores (rol punto_venta) facturan, no despachan: no ven los
-      // pendientes de entrega, solo "Facturas por subir" (ver cargarPendientes).
-      // Sin avisos pendientes (cantidad 0) tampoco se muestra nada.
-      let vigente = true;
-      cargarPendientes(sesion)
-        .then((filas) => {
-          if (!vigente) return;
-          const esMostrador = sesion.tipo === 'bodega' && sesion.empleado.rol === 'punto_venta';
-          // El mostrador solo ve la fila si hay algo por subir; el resto de
-          // sesiones muestra siempre sus filas (aunque sean 0).
-          setPendientes(esMostrador ? filas.filter((f) => f.cantidad > 0) : filas);
-        })
-        .catch(() => vigente && setPendientes(null));
-      return () => {
-        vigente = false;
-      };
-    }, [sesion])
-  );
-
-  if (!pendientes || pendientes.length === 0) return null;
-
-  return (
-    <View style={estilos.seccion}>
-      <Text style={estilos.tituloSeccion}>Pendientes</Text>
-      <View style={estilos.mosaicos}>
-        {pendientes.map((p) => {
-          const hay = p.cantidad > 0;
-          return (
-            <Presionable
-              key={p.clave}
-              onPress={() => p.abrir(navigation)}
-              accessibilityRole="button"
-              accessibilityLabel={`${p.texto}: ${p.cantidad}`}
-              // Fila compacta a todo el ancho: icono, texto, numero y flecha.
-              estiloContenedor={estilos.mosaicoTocable}
-              estilo={[estilos.mosaico, hay && estilos.mosaicoConPendientes]}
-            >
-              <View style={estilos.mosaicoFila}>
-                <View style={[estilos.mosaicoIcono, hay && estilos.mosaicoIconoActivo]}>
-                  <Ionicons name={p.icono} size={15} color={hay ? MARCA.tinta : NEUTRAL_400} />
-                </View>
-                <Text style={estilos.mosaicoTexto} numberOfLines={2}>
-                  {p.texto}
-                </Text>
-                <Text style={[estilos.mosaicoNumero, !hay && estilos.mosaicoNumeroCero]}>{p.cantidad}</Text>
-                <Ionicons name="arrow-forward" size={16} color={hay ? MARCA.oro : NEUTRAL_400} />
-              </View>
-            </Presionable>
-          );
-        })}
-      </View>
     </View>
   );
 }
@@ -718,9 +576,6 @@ export default function PantallaInicio() {
               </Presionable>
             ) : null}
 
-            {/* Talonario del punto oculto junto con Traslados (TarjetaTalonario se conserva). */}
-
-            <Pendientes />
           </Animated.View>
 
           <Animated.View style={[estilos.seccion, estiloEntrada(entrada[2])]}>
@@ -879,33 +734,6 @@ const estilos = StyleSheet.create({
     borderColor: 'rgba(248,113,113,0.4)',
   },
   avisoSinConexionTexto: { flex: 1, color: '#fca5a5', fontSize: 14, fontFamily: FUENTE_BODY },
-
-  // Pendientes: mosaicos en dos columnas (uno solo ocupa todo el ancho).
-  mosaicos: { gap: 8 },
-  mosaicoTocable: { width: '100%' },
-  mosaico: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 14,
-    backgroundColor: SUPERFICIE,
-    borderWidth: 1,
-    borderColor: BORDE_SUPERFICIE,
-  },
-  mosaicoConPendientes: { borderColor: 'rgba(245,197,66,0.45)' },
-  mosaicoFila: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  mosaicoIcono: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mosaicoIconoActivo: { backgroundColor: MARCA.oro },
-  mosaicoNumero: { color: MARCA.oro, fontSize: 20, fontFamily: FUENTE_DISPLAY, lineHeight: 24 },
-  // Cero pendientes = todo al dia: verde de la marca, una buena noticia.
-  mosaicoNumeroCero: { color: MARCA.verde },
-  mosaicoTexto: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 13, fontFamily: FUENTE_BODY_SEMI, lineHeight: 17 },
 
   // Consejo: franja dorada a la izquierda para distinguirlo del resto.
   consejoTarjeta: { borderLeftWidth: 4, borderLeftColor: MARCA.oro, gap: 8, padding: 12, borderRadius: 16 },

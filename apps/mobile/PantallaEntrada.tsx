@@ -4,19 +4,16 @@
 // se desvanece hacia abajo y tres haces de luz diagonales, todo quieto (ver
 // FondoEntrada). Sobrio a proposito: nada de circulos ni manchas de color. Encima, todo es vidrio con
 // desenfoque real (ver vidrio.tsx): portada con el saludo y el nombre de la
-// empresa, selector deslizante Bodega / Traslados y, debajo, el login de esa
-// area. Al entrar, la sesion queda para todas las tabs (ver SesionContext.tsx).
-//   - Bodega: Despachos y Remisiones.
-//   - Traslados: los puntos.
+// empresa y, debajo, el login del bodeguero por PIN. Al entrar, la sesion
+// queda para todas las tabs (ver SesionContext.tsx): Despachos y Remisiones.
 //
 // Si el celular ya tiene un acceso recordado (ver recuerdoLogin.ts) se abre
-// en esa area con la sede de la ultima persona ya elegida.
+// con la sede de la ultima persona ya elegida.
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Image,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -26,50 +23,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { BlurTargetView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import {
-  fetchPuntos,
-  fetchUsuariosPunto,
-  loginPunto,
-  type Empleado,
-  type Punto,
-  type Sede,
-  type UsuarioPunto,
-} from './api';
+import type { Empleado, Sede } from './api';
 import PantallaLogin from './PantallaLogin';
 import { SOPORTE, abrirEnlace, estiloEntrada, saludo, useEntrada, useReducirMovimiento } from './PantallaInicio';
 import { guardarRecuerdo, leerRecuerdo, type RecuerdoLogin } from './recuerdoLogin';
-import type { Sesion, TipoSesion } from './SesionContext';
-import { FUENTE_BODY_BOLD, FUENTE_BODY_SEMI, FUENTE_DISPLAY, NEUTRAL_400, TEXTO_PRIMARIO } from './tema';
-import { DEGRADADO_ACENTO, MARCA, ProveedorFondo, Vidrio, vibrar } from './vidrio';
+import type { Sesion } from './SesionContext';
+import { FUENTE_BODY_BOLD, FUENTE_BODY_SEMI, FUENTE_DISPLAY, TEXTO_PRIMARIO } from './tema';
+import { MARCA, ProveedorFondo, Vidrio } from './vidrio';
 
 const LOGO = require('./assets/logo-empresa.jpg');
-
-// Pestañas del selector.
-type Area = 'bodega' | 'traslados';
-
-const AREAS: { area: Area; titulo: string; icono: keyof typeof Ionicons.glyphMap }[] = [
-  { area: 'bodega', titulo: 'Bodega', icono: 'cube-outline' },
-  { area: 'traslados', titulo: 'Traslados', icono: 'swap-horizontal' },
-];
-
-const areaDe = (tipo: TipoSesion): Area => (tipo === 'bodega' ? 'bodega' : 'traslados');
-
-// En la base el nombre del punto lleva su codigo adelante ("CFC — La Cumbre").
-// En el login solo se muestra el nombre ("La Cumbre"); el resto de la app
-// sigue usando el nombre completo, que viaja en nombreCompleto y se
-// restituye al entrar.
-type PuntoLogin = Punto & { nombreCompleto: string };
-
-export const quitarCodigo = (punto: Punto) =>
-  punto.codigo ? punto.nombre.replace(new RegExp(`^${punto.codigo}\\s*[—–-]\\s*`), '') : punto.nombre;
-
-// Ordenados alfabeticamente por el nombre que se ve (sin el codigo).
-const cargarPuntosLogin = async (): Promise<PuntoLogin[]> =>
-  (await fetchPuntos())
-    .map((p) => ({ ...p, nombre: quitarCodigo(p), nombreCompleto: p.nombre }))
-    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
-
-const puntoOriginal = ({ nombreCompleto, ...punto }: PuntoLogin): Punto => ({ ...punto, nombre: nombreCompleto });
 
 export default function PantallaEntrada({ onLogin }: { onLogin: (sesion: Sesion) => void }) {
   const reducirMovimiento = useReducirMovimiento();
@@ -180,44 +142,12 @@ function Entrada({
   onLogin: (sesion: Sesion) => void;
   reducirMovimiento: boolean;
 }) {
-  // Un recuerdo guardado por una version anterior puede traer un area que ya
-  // no existe: cualquier valor que no sea 'punto' abre Bodega.
-  const [tipo, setTipo] = useState<TipoSesion>(recuerdo.area === 'punto' ? 'punto' : 'bodega');
-  const entrada = useEntrada(2, reducirMovimiento);
+  const entrada = useEntrada(1, reducirMovimiento);
   const [{ texto: textoSaludo, icono: iconoSaludo }] = useState(() => saludo(new Date().getHours()));
 
-  // Estado del selector aca y no adentro de SelectorArea: el encabezado se
-  // dibuja dentro de PantallaLogin, que se vuelve a montar al cambiar de area
-  // (key={tipo}) -- si la pastilla viviera ahi, saltaria en vez de deslizarse.
-  const indiceArea = AREAS.findIndex((a) => a.area === areaDe(tipo));
-  const posicionSelector = useRef(new Animated.Value(indiceArea)).current;
-  const [anchoSelector, setAnchoSelector] = useState(0);
-  useEffect(() => {
-    if (reducirMovimiento) {
-      posicionSelector.setValue(indiceArea);
-      return;
-    }
-    Animated.spring(posicionSelector, {
-      toValue: indiceArea,
-      damping: 18,
-      stiffness: 200,
-      mass: 0.8,
-      useNativeDriver: true,
-    }).start();
-  }, [indiceArea, reducirMovimiento, posicionSelector]);
-
-  const cambiarArea = (area: Area) => {
-    const nuevo: TipoSesion = area === 'bodega' ? 'bodega' : 'punto';
-    if (nuevo === tipo) return;
-    vibrar.seleccion();
-    setTipo(nuevo);
-  };
-
-  // Recuerda area + quien entro (y el largo de su PIN) y recien ahi abre la
-  // sesion.
+  // Recuerda quien entro (y el largo de su PIN) y recien ahi abre la sesion.
   const entrar = (sesion: Sesion, lugarId: string, usuarioId: string, largoPin: number) => {
     guardarRecuerdo({
-      area: sesion.tipo,
       usuarios: { ...recuerdo.usuarios, [sesion.tipo]: { lugarId, usuarioId, largoPin } },
     });
     onLogin(sesion);
@@ -236,7 +166,7 @@ function Entrada({
 
   // Portada: tarjeta de marca de vidrio -- logo a la izquierda; saludo,
   // nombre y "El Imperio" en dorado a la derecha; debajo el lema y, en el
-  // borde inferior, la franja dorado/verde. Debajo, el selector de area.
+  // borde inferior, la franja dorado/verde.
   const encabezado = (
     <View style={estilos.encabezado}>
       <Animated.View style={estiloEntrada(entrada[0])}>
@@ -264,7 +194,7 @@ function Entrada({
             <View style={estilos.iconoLema}>
               <Ionicons name="cube-outline" size={14} color={TEXTO_PRIMARIO} />
             </View>
-            <Text style={estilos.lema}>Control de despachos y traslados</Text>
+            <Text style={estilos.lema}>Control de despachos</Text>
           </View>
 
           {/* Franja de marca en el borde inferior: dorado y verde del logo. */}
@@ -274,51 +204,11 @@ function Entrada({
           </View>
         </Vidrio>
       </Animated.View>
-      <Animated.View style={estiloEntrada(entrada[1])}>
-        <SelectorArea
-          area={areaDe(tipo)}
-          onCambiar={cambiarArea}
-          posicion={posicionSelector}
-          ancho={anchoSelector}
-          onAncho={setAnchoSelector}
-        />
-      </Animated.View>
     </View>
   );
 
-  // key={tipo} en cada PantallaLogin: las ramas devuelven el mismo componente
-  // en la misma posicion, y sin la key React reusaria su estado (ej. la lista
-  // de puntos al pasar a Bodega).
-  // Los casts de UsuarioLogin/Lugar a los tipos ricos son seguros: los
-  // cargarUsuarios/login que se pasan en cada caso son justo los que
-  // devuelven esos tipos.
-  if (tipo === 'punto') {
-    return (
-      <PantallaLogin
-        key={tipo}
-        encabezado={encabezado}
-        etiquetaLugar="punto"
-        cargarLugares={cargarPuntosLogin}
-        cargarUsuarios={fetchUsuariosPunto}
-        login={loginPunto}
-        usuarioUnicoPorLugar
-        onLogin={(usuario, punto, largoPin) =>
-          entrar(
-            { tipo: 'punto', usuario: usuario as UsuarioPunto, punto: puntoOriginal(punto as PuntoLogin) },
-            punto.id,
-            usuario.id,
-            largoPin
-          )
-        }
-        usuarioRecordado={recuerdo.usuarios.punto}
-        accionExtra={ayuda}
-      />
-    );
-  }
-
   return (
     <PantallaLogin
-      key={tipo}
       encabezado={encabezado}
       onLogin={(empleado, sede, largoPin) =>
         entrar({ tipo: 'bodega', empleado: empleado as Empleado, sede: sede as Sede }, sede.id, empleado.id, largoPin)
@@ -326,71 +216,6 @@ function Entrada({
       usuarioRecordado={recuerdo.usuarios.bodega}
       accionExtra={ayuda}
     />
-  );
-}
-
-const RELLENO_SELECTOR = 5;
-
-// Control segmentado de vidrio con una pastilla dorada (degradado) que se
-// desliza con resorte hasta el area elegida.
-function SelectorArea({
-  area,
-  onCambiar,
-  posicion,
-  ancho,
-  onAncho,
-}: {
-  area: Area;
-  onCambiar: (area: Area) => void;
-  // Indice animado del area elegida (ver Entrada).
-  posicion: Animated.Value;
-  ancho: number;
-  onAncho: (ancho: number) => void;
-}) {
-  // onLayout mide el ancho con el borde (1px por lado) incluido.
-  const anchoPestana = (ancho - 2 * (RELLENO_SELECTOR + 1)) / AREAS.length;
-
-  return (
-    <View onLayout={(e) => onAncho(e.nativeEvent.layout.width)}>
-      <Vidrio style={estilos.selector} intensidad={40}>
-        {ancho > 0 ? (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              estilos.indicador,
-              {
-                width: anchoPestana,
-                transform: [{ translateX: posicion.interpolate({ inputRange: [0, 1], outputRange: [0, anchoPestana] }) }],
-              },
-            ]}
-          >
-            <LinearGradient
-              colors={DEGRADADO_ACENTO}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFill}
-            />
-          </Animated.View>
-        ) : null}
-        <View style={estilos.pestanas} accessibilityRole="tablist">
-          {AREAS.map((a) => {
-            const activa = a.area === area;
-            return (
-              <Pressable
-                key={a.area}
-                onPress={() => onCambiar(a.area)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: activa }}
-                style={estilos.pestana}
-              >
-                <Ionicons name={a.icono} size={18} color={activa ? MARCA.tinta : NEUTRAL_400} />
-                <Text style={[estilos.pestanaTexto, activa && estilos.pestanaTextoActiva]}>{a.titulo}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </Vidrio>
-    </View>
   );
 }
 
@@ -442,25 +267,4 @@ const estilos = StyleSheet.create({
   // Franja dorado/verde pegada al borde inferior de la tarjeta.
   franjaMarca: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, flexDirection: 'row' },
   franja: { flex: 1 },
-
-  selector: { padding: RELLENO_SELECTOR, borderRadius: 22 },
-  indicador: {
-    position: 'absolute',
-    top: RELLENO_SELECTOR,
-    bottom: RELLENO_SELECTOR,
-    left: RELLENO_SELECTOR,
-    borderRadius: 17,
-    overflow: 'hidden',
-  },
-  pestanas: { flexDirection: 'row' },
-  pestana: {
-    flex: 1,
-    minHeight: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  pestanaTexto: { color: NEUTRAL_400, fontSize: 15, fontFamily: FUENTE_BODY_BOLD },
-  pestanaTextoActiva: { color: MARCA.tinta },
 });

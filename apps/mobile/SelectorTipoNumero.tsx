@@ -1,6 +1,5 @@
 // Selector controlado de tipo de documento (chips + "Otro" libre) y de
-// indicativo/numero -- compartido por PantallaBuscar (consultar factura) y
-// PantallaFacturasFaltantes (reportar factura no subida). El estado vive en
+// indicativo/numero -- compartido por PantallaBuscar (consultar factura). El estado vive en
 // la pantalla que lo usa; aca solo se pinta y se avisa de los cambios.
 import { Fragment, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -31,7 +30,7 @@ type Props = {
   // false: sin chip "+ Otro" (remisiones solo maneja RM3/RM2/RSF).
   permitirOtro?: boolean;
   // true (default): cada campo va en su propia tarjeta (PantallaBuscar). false:
-  // sin tarjeta, para meterlo dentro de otra (PantallaFacturasFaltantes).
+  // sin tarjeta, para meterlo dentro de otra.
   conTarjetas?: boolean;
   // Placeholder del input de numero.
   placeholderNumero?: string;

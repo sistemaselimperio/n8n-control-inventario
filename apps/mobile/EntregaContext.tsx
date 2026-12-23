@@ -303,7 +303,7 @@ export function EntregaProvider({
   );
 }
 
-const RUTAS_CON_VOLVER: string[] = ['Buscar', 'Confirmando', 'Resultado', 'FacturasFaltantes'];
+const RUTAS_CON_VOLVER: string[] = ['Buscar', 'Confirmando', 'Resultado'];
 
 // Header compartido por las pantallas de la sesion logueada -- antes era
 // JSX repetido dentro del unico componente gigante; ahora vive en un solo
@@ -329,7 +329,7 @@ export function HeaderEntrega() {
     <View style={styles.header}>
       <View style={styles.headerFila}>
         {/* Solo dentro del flujo de Despachos -- ni en Captura (inicio del
-            flujo) ni en las tabs de Traslados/Remisiones. */}
+            flujo) ni en la tab de Remisiones. */}
         {RUTAS_CON_VOLVER.includes(route.name) ? (
           <Pressable onPress={volverAtras} disabled={cargando} hitSlop={8} style={styles.botonVolverHeader}>
             <Ionicons name="chevron-back" size={26} color={cargando ? NEUTRAL_500 : '#fff'} />

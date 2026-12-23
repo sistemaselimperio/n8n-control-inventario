@@ -3,7 +3,7 @@
 //   Root: Entrada (sin sesion, ver PantallaEntrada.tsx) | Principal (tabs).
 //     La sesion es UNA sola para toda la app (ver SesionContext.tsx): se
 //     entra una vez y cambiar de tab no vuelve a pedir PIN.
-//   Tabs (barra abajo): Inicio | Despachos | TrasladosPuntos | Remisiones
+//   Tabs (barra abajo): Inicio | Despachos | Remisiones
 //     Todas se ven siempre; las que la sesion no puede usar muestran
 //     SinAcceso.tsx en vez de su stack real (ver tieneAcceso).
 //     -> Despachos y Remisiones: stack Captura, Buscar, Confirmando,
@@ -21,23 +21,13 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 import type { Flujo } from './api';
 import { EntregaProvider } from './EntregaContext';
-import { TrasladoProvider } from './TrasladoContext';
 import { SesionProvider, tieneAcceso, useSesion, type AreaApp, type Sesion } from './SesionContext';
 import PantallaEntrada from './PantallaEntrada';
 import SinAcceso from './SinAcceso';
-import PuntoNoDisponible from './PuntoNoDisponible';
 import PantallaCapturaFoto from './PantallaCapturaFoto';
 import PantallaBuscar from './PantallaBuscar';
 import PantallaConfirmando from './PantallaConfirmando';
 import PantallaResultado from './PantallaResultado';
-import PantallaFacturasFaltantes from './PantallaFacturasFaltantes';
-import PantallaTrasladoInicio from './PantallaTrasladoInicio';
-import PantallaTrasladoNuevo from './PantallaTrasladoNuevo';
-import PantallaTrasladoFirmaTransportador from './PantallaTrasladoFirmaTransportador';
-import PantallaTrasladoResultado from './PantallaTrasladoResultado';
-import PantallaTrasladoBandeja from './PantallaTrasladoBandeja';
-import PantallaTrasladoRecepcion from './PantallaTrasladoRecepcion';
-import PantallaTrasladoDetalle from './PantallaTrasladoDetalle';
 import PantallaInicio from './PantallaInicio';
 import { FUENTE_BODY_BOLD, useEstiloTabBar } from './tema';
 import { MARCA } from './vidrio';
@@ -47,27 +37,11 @@ export type DespachosStackParamList = {
   Buscar: undefined;
   Confirmando: undefined;
   Resultado: { mensaje: string };
-  FacturasFaltantes: undefined;
-};
-
-// InicioTraslados -> NuevoTraslado -> FirmaTransportador -> ResultadoTraslado
-// es el camino de CREAR un traslado (bodega origen); BandejaRecepcion ->
-// RecepcionTraslado es el de RECIBIRLO (bodega destino) -- las dos ramas
-// cuelgan de InicioTraslados, no una de la otra.
-export type TrasladosStackParamList = {
-  InicioTraslados: undefined;
-  NuevoTraslado: undefined;
-  FirmaTransportador: undefined;
-  ResultadoTraslado: { referencia: string; directo?: boolean };
-  BandejaRecepcion: undefined;
-  RecepcionTraslado: { trasladoId: string };
-  DetalleTraslado: { trasladoId: string };
 };
 
 export type TabsParamList = {
   Inicio: undefined;
   Despachos: NavigatorScreenParams<DespachosStackParamList>;
-  TrasladosPuntos: NavigatorScreenParams<TrasladosStackParamList>;
   Remisiones: NavigatorScreenParams<DespachosStackParamList>;
 };
 
@@ -82,12 +56,10 @@ const Tabs = createBottomTabNavigator<TabsParamList>();
 // tab instancia su propio Navigator, asi que el estado de navegacion no se
 // comparte.
 const DespachosStack = createNativeStackNavigator<DespachosStackParamList>();
-const TrasladosStack = createNativeStackNavigator<TrasladosStackParamList>();
 
 // Titulo e icono de cada area -- los usan la barra de tabs y SinAcceso.
 const AREAS: Record<AreaApp, { titulo: string; icono: keyof typeof Ionicons.glyphMap }> = {
   Despachos: { titulo: 'Despachos', icono: 'cube-outline' },
-  TrasladosPuntos: { titulo: 'Traslados', icono: 'swap-horizontal' },
   Remisiones: { titulo: 'Remisiones', icono: 'document-text-outline' },
 };
 
@@ -127,7 +99,6 @@ function FlujoFoto({ flujo, area }: { flujo: Flujo; area: AreaApp }) {
       <DespachosStack.Screen name="Buscar" component={PantallaBuscar} />
       <DespachosStack.Screen name="Confirmando" component={PantallaConfirmando} />
       <DespachosStack.Screen name="Resultado" component={PantallaResultado} />
-      <DespachosStack.Screen name="FacturasFaltantes" component={PantallaFacturasFaltantes} />
     </DespachosStack.Navigator>
   );
 }
@@ -135,47 +106,13 @@ function FlujoFoto({ flujo, area }: { flujo: Flujo; area: AreaApp }) {
 const Despachos = () => <FlujoFoto flujo="despacho" area="Despachos" />;
 const Remisiones = () => <FlujoFoto flujo="remision" area="Remisiones" />;
 
-// Flujo de traslados entre puntos -- mismo patron que FlujoFoto (Provider en
-// el `layout` del Navigator). Solo las sesiones de punto tienen acceso.
-function Traslados() {
-  const { sesion, cerrarSesion } = useSesion();
-
-  if (sesion.tipo !== 'punto' || !tieneAcceso(sesion, 'TrasladosPuntos')) {
-    return <SinAcceso titulo={AREAS.TrasladosPuntos.titulo} icono={AREAS.TrasladosPuntos.icono} />;
-  }
-
-  return (
-    <TrasladosStack.Navigator
-      screenOptions={{ headerShown: false }}
-      layout={({ children, navigation }) => (
-        <TrasladoProvider
-          navigation={navigation}
-          usuario={sesion.usuario}
-          punto={sesion.punto}
-          cerrarSesion={cerrarSesion}
-        >
-          {children}
-        </TrasladoProvider>
-      )}
-    >
-      <TrasladosStack.Screen name="InicioTraslados" component={PantallaTrasladoInicio} />
-      <TrasladosStack.Screen name="NuevoTraslado" component={PantallaTrasladoNuevo} />
-      <TrasladosStack.Screen name="FirmaTransportador" component={PantallaTrasladoFirmaTransportador} />
-      <TrasladosStack.Screen name="ResultadoTraslado" component={PantallaTrasladoResultado} />
-      <TrasladosStack.Screen name="BandejaRecepcion" component={PantallaTrasladoBandeja} />
-      <TrasladosStack.Screen name="RecepcionTraslado" component={PantallaTrasladoRecepcion} />
-      <TrasladosStack.Screen name="DetalleTraslado" component={PantallaTrasladoDetalle} />
-    </TrasladosStack.Navigator>
-  );
-}
-
 // Colores de la barra de tabs -- paleta del logo (ver MARCA en vidrio.tsx).
 const TAB_INACTIVA = 'rgba(245,243,239,0.55)';
 
 // Icono de una tab: el activo va relleno y en dorado; los inactivos, de
 // contorno y en gris claro. `nombre` es la version de contorno
 // ("home-outline"); la rellena es el mismo nombre sin el sufijo, cuando
-// existe (ej. "swap-horizontal" no tiene variante de contorno).
+// existe.
 function IconoTab({ nombre, activa }: { nombre: keyof typeof Ionicons.glyphMap; activa: boolean }) {
   const relleno = nombre.replace(/-outline$/, '') as keyof typeof Ionicons.glyphMap;
   return <Ionicons name={activa ? relleno : nombre} size={22} color={activa ? MARCA.oro : TAB_INACTIVA} />;
@@ -226,8 +163,6 @@ function TabsPrincipales() {
         }}
       />
       <Tabs.Screen name="Despachos" component={Despachos} options={opcionesArea('Despachos')} />
-      {/* Traslados esta oculto a proposito: las pantallas, el contexto y las
-          funciones de api.ts se conservan, pero la tab no se registra. */}
       <Tabs.Screen name="Remisiones" component={Remisiones} options={opcionesArea('Remisiones')} />
     </Tabs.Navigator>
   );
@@ -252,8 +187,7 @@ export default function Navegacion() {
         <RootStack.Screen name="Principal">
           {() => (
             <SesionProvider value={valorSesion}>
-              {/* Las sesiones de punto solo usaban Traslados (oculto): aviso en vez de tabs. */}
-              {sesion.tipo === 'punto' ? <PuntoNoDisponible /> : <TabsPrincipales />}
+              <TabsPrincipales />
             </SesionProvider>
           )}
         </RootStack.Screen>
