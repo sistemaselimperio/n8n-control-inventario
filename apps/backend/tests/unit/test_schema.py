@@ -32,6 +32,17 @@ def test_publicacion_realtime_solo_si_existe():
     assert all(p > pos_guardia for p in posiciones)
 
 
+def test_pin_indice_se_agrega_de_forma_idempotente_con_indice_unico_parcial():
+    """Login solo con PIN: columna y unicidad entre empleados activos."""
+    assert "alter table empleados add column if not exists pin_indice text;" in _SCHEMA
+    indice = re.search(r"create unique index if not exists (\w+)\s+on empleados \(pin_indice\)([^;]*);", _SCHEMA)
+    assert indice, "Falta el indice unico parcial sobre empleados.pin_indice"
+    assert "estado = 'activo'" in indice.group(2) and "pin_indice is not null" in indice.group(2)
+    from app.services.login_pin import NOMBRE_INDICE_PIN
+
+    assert indice.group(1) == NOMBRE_INDICE_PIN
+
+
 def test_alta_en_publicacion_tolera_tablas_ya_agregadas():
     # Cada alter va en su propio begin/exception: repetir el arranque no rompe.
     altas = len(re.findall(r"alter publication supabase_realtime add table", _SCHEMA))

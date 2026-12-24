@@ -496,6 +496,7 @@ _PUBLICAS = {
     ("GET", "/tipos-documento"),
     # --- Login por PIN
     ("POST", "/auth/pin"),
+    ("POST", "/auth/pin/solo"),
     ("POST", "/puntos/auth/pin"),
     ("POST", "/dashboard/auth/login"),
     # --- Traslados y talonarios (app movil de los puntos)

@@ -49,6 +49,17 @@ create table if not exists empleados (
 alter table empleados add column if not exists pin_hash text;
 alter table empleados add column if not exists pin_salt text;
 
+-- Login solo con PIN: pin_indice = HMAC-SHA256(clave del servidor, PIN) en hex
+-- (ver app/services/auth_pin.py). Permite ubicar a la persona por su PIN sin
+-- recorrer a todos con PBKDF2; la verificacion real sigue siendo pin_hash/
+-- pin_salt. Las filas anteriores lo reciben al iniciar sesion. El indice unico
+-- parcial impide que dos empleados activos compartan PIN (los inactivos y los
+-- que aun no tienen indice quedan fuera). El nombre debe coincidir con
+-- NOMBRE_INDICE_PIN en app/services/login_pin.py.
+alter table empleados add column if not exists pin_indice text;
+create unique index if not exists empleados_pin_indice_activo_uq
+    on empleados (pin_indice) where estado = 'activo' and pin_indice is not null;
+
 -- Roles agregados despues del primer deploy: 'punto_venta' factura primero
 -- (crea la entrega como "nueva"), el bodeguero ('operador') solo puede
 -- re-fotografiar un documento que punto_venta ya facturo -- ver

@@ -75,6 +75,40 @@ async def test_login_con_pin_contra_la_base(cliente, pg):
     assert inactivo.status_code == 401
 
 
+async def test_login_solo_con_pin_contra_la_base(cliente, pg):
+    """Fila heredada (sin indice) entra por respaldo y queda indexada; un PIN
+    repetido entre activos se rechaza con 409."""
+    from app.services.auth_pin import indice_pin
+    from app.services.limite_intentos import limitador_pin
+
+    limitador_pin.limpiar()
+    sal = generar_sal()
+    ana = str(
+        await pg.fetchval(
+            "insert into empleados (nombre, sede_id, pin_hash, pin_salt) values ('Ana', 'sede-1', $1, $2) returning id",
+            hashear_pin("4321", sal), sal,
+        )
+    )
+    ok = await cliente.post("/auth/pin/solo", json={"pin": "4321"})
+    assert ok.status_code == 200 and ok.json()["id"] == ana
+    assert await pg.fetchval("select pin_indice from empleados where id = $1::uuid", ana) == indice_pin("4321")
+    # Ya indexada: sigue entrando por el indice.
+    assert (await cliente.post("/auth/pin/solo", json={"pin": "4321"})).status_code == 200
+    assert (await cliente.post("/auth/pin/solo", json={"pin": "1111"})).status_code == 401
+
+    # Un segundo activo con el mismo PIN no puede tener el mismo indice.
+    sal2 = generar_sal()
+    luis = str(
+        await pg.fetchval(
+            "insert into empleados (nombre, sede_id, pin_hash, pin_salt) values ('Luis', 'sede-1', $1, $2) returning id",
+            hashear_pin("4321", sal2), sal2,
+        )
+    )
+    with pytest.raises(Exception):
+        await pg.execute("update empleados set pin_indice = $2 where id = $1::uuid", luis, indice_pin("4321"))
+    limitador_pin.limpiar()
+
+
 async def crear_usuario_dashboard(pg, password="clave-segura-1", rol="admin") -> str:
     sal = generar_sal()
     return str(

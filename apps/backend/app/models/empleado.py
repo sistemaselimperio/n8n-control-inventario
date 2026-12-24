@@ -45,6 +45,18 @@ class PinLogin(BaseModel):
         return _validar_pin(v)
 
 
+class PinSolo(BaseModel):
+    """Login solo con PIN (POST /auth/pin/solo): sin empleado_id, la persona se
+    identifica por el PIN."""
+
+    pin: str
+
+    @field_validator("pin")
+    @classmethod
+    def _pin_valido(cls, v: str) -> str:
+        return _validar_pin(v)
+
+
 class EmpleadoActualizar(BaseModel):
     """Campos editables de un empleado -- solo se actualiza lo que viene."""
 

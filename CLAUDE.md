@@ -83,8 +83,14 @@ Both apps' `CLAUDE.md` just `@`-import that `AGENTS.md`.
 
 The whole system exists to move one flow reliably (Figure 1 in `docs/architecture.md`):
 
-1. **Capture & upload** (`apps/mobile`) — operator logs in with a 4–6 digit PIN (no email/password;
-   `POST /auth/pin`, verified with PBKDF2-HMAC in `app/services/auth_pin.py`), photographs a guide.
+1. **Capture & upload** (`apps/mobile`) — operator logs in with only a 4–6 digit PIN (no email/password, no
+   person picker; the phone remembers just the sede). `POST /auth/pin/solo` identifies the person by PIN, so
+   PINs are **unique among active empleados** (409 on create/reset/reactivate). Lookup is by
+   `empleados.pin_indice` (HMAC-SHA256 keyed with `PIN_INDICE_SECRET`, falls back to
+   `DASHBOARD_SESSION_SECRET`/`ADMIN_DELETE_TOKEN`; partial unique index), then verified with PBKDF2-HMAC
+   (`app/services/auth_pin.py`, `login_pin.py`); legacy rows without index are backfilled lazily on login;
+   10 failed attempts/IP/5 min → 429 (IP = last `X-Forwarded-For` hop, the one Traefik appends). Old `POST /auth/pin` (empleado_id + PIN) still works for old builds.
+   Changing the secret requires `update empleados set pin_indice = null`. Then photographs a guide.
    `apps/mobile/api.ts` uploads the photo **directly to Supabase Storage** (bucket `evidencia`) using the
    anon key — there is no backend upload endpoint. It computes a SHA-256 hash client-side and uses it both
    as the storage path and as `hash_evidencia`.

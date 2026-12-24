@@ -55,6 +55,20 @@ class Settings(BaseSettings):
     # admin_delete_token.
     dashboard_session_secret: str | None = None
 
+    # Clave del indice de PIN de empleados (empleados.pin_indice = HMAC-SHA256
+    # del PIN, ver app/services/auth_pin.py): permite identificar a la persona
+    # por su PIN sin recorrer a todos con PBKDF2 (login solo con PIN). Si esta
+    # vacia se usa un secreto del servidor que ya existe (dashboard_session_secret
+    # y, en su defecto, admin_delete_token); sin ninguno no hay indice y el login
+    # solo con PIN responde 503. Cambiar la clave deja inservibles los indices
+    # guardados: hay que ponerlos en null (update empleados set pin_indice = null)
+    # y se vuelven a llenar solos cuando cada persona inicia sesion.
+    pin_indice_secret: str = ""
+
+    @property
+    def pin_indice_clave(self) -> str:
+        return self.pin_indice_secret or self.dashboard_session_secret or self.admin_delete_token or ""
+
     # Token del agente local que sincroniza facturas desde SysCafe (header
     # X-Syscafe-Token, ver app/services/syscafe_auth.py). None = endpoints
     # /syscafe/* deshabilitados (falla cerrado).

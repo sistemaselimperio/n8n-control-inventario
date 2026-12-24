@@ -1,6 +1,7 @@
 """CRUD de empleados. El PIN nunca se expone ni se acepta en texto plano
 fuera de la creacion y el reset (se hashea antes de guardar) — ver
-app/services/auth_pin.py. El login real por PIN vive en app/routers/auth.py.
+app/services/auth_pin.py. El PIN debe ser unico entre empleados activos
+(409 si ya lo usa otra persona). El login real por PIN vive en app/routers/auth.py.
 Alta, edicion y reset de PIN exigen X-Admin-Token (pantalla /creador).
 """
 
@@ -11,6 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from app.db import get_pool
 from app.models.empleado import EmpleadoActualizar, EmpleadoCreate, PinNuevo
 from app.services import borrado_admin
+from app.services.login_pin import PinRepetido
 from app.services.permisos_dashboard import autorizar_admin, requiere_admin
 from app.services.usuarios import (
     DatoInvalido,
@@ -36,6 +38,8 @@ async def crear_empleado(empleado: EmpleadoCreate) -> dict:
             empleado.pin,
             sede_id=empleado.sede_id,
         )
+    except PinRepetido as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except DatoInvalido as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -71,6 +75,8 @@ async def actualizar_empleado(empleado_id: UUID, payload: EmpleadoActualizar) ->
         return await actualizar_fila("empleados", str(empleado_id), cambios)
     except RegistroNoEncontrado as exc:
         raise HTTPException(status_code=404, detail="Empleado no encontrado") from exc
+    except PinRepetido as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except DatoInvalido as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -94,4 +100,6 @@ async def resetear_pin_empleado(empleado_id: UUID, payload: PinNuevo) -> dict:
         await resetear_pin("empleados", str(empleado_id), payload.pin)
     except RegistroNoEncontrado as exc:
         raise HTTPException(status_code=404, detail="Empleado no encontrado") from exc
+    except PinRepetido as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"ok": True}
