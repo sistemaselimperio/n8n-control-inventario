@@ -281,6 +281,19 @@ export async function loginConPin(pin: string, empleadoId: string): Promise<Empl
   return res.json();
 }
 
+/** Login solo con PIN (ver POST /auth/pin/solo): el servidor identifica a la
+ * persona por el PIN, que es unico entre empleados activos. Los errores salen
+ * como ErrorEnvio ({status, detail, code}) -- 401 PIN incorrecto, 409
+ * pin_repetido, 429 demasiados_intentos -- y mensajeError los traduce. */
+export async function loginSoloPin(pin: string): Promise<Empleado> {
+  const res = await fetchConTimeout(`${API_BASE_URL}/auth/pin/solo`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin }),
+  });
+  return parsearRespuesta<Empleado>(res);
+}
+
 /**
  * Sube la foto al bucket "evidencia" de Supabase Storage y devuelve la URL
  * publica + un hash del contenido (para el chequeo de duplicados/idempotencia

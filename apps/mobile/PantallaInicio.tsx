@@ -44,7 +44,7 @@ import {
   NEUTRAL_400,
   TEXTO_PRIMARIO,
 } from './tema';
-import { MARCA } from './vidrio';
+import { Avatar, MARCA, vibrar } from './vidrio';
 
 // Sin numero de version a proposito: "version" de app.json entra en el
 // fingerprint (runtimeVersion policy), cambiarlo haria que la actualizacion
@@ -465,8 +465,19 @@ export default function PantallaInicio() {
   const [ahora, setAhora] = useState(() => new Date());
   const [conexion, setConexion] = useState<EstadoConexion>('verificando');
   const entrada = useEntrada(4, reducirMovimiento);
-  const { sesion } = useSesion();
+  const { sesion, cerrarSesion } = useSesion();
   const lugar = lugarSesion(sesion);
+
+  // El celular lo comparten varios bodegueros: al terminar se cierra la
+  // sesion para que el siguiente entre con su nombre. Se confirma para que un
+  // toque sin querer no saque a nadie a mitad del turno.
+  const confirmarCierre = () => {
+    vibrar.seleccion();
+    Alert.alert('Cerrar sesión', `¿Cerrar la sesión de ${sesion.empleado.nombre}?`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Cerrar sesión', style: 'destructive', onPress: cerrarSesion },
+    ]);
+  };
 
   // Se refresca cada minuto -- para que el saludo y la fecha cambien solos si
   // la app queda abierta al pasar el mediodia o la medianoche.
@@ -583,6 +594,26 @@ export default function PantallaInicio() {
           </Animated.View>
 
           <Animated.View style={[estilos.seccion, estiloEntrada(entrada[3])]}>
+            {/* Quien esta en sesion y el boton para cerrarla. */}
+            <View style={[estilos.tarjeta, estilos.sesion]}>
+              <Avatar nombre={sesion.empleado.nombre} tamano={42} />
+              <View style={{ flex: 1 }}>
+                <Text style={estilos.sesionEtiqueta}>En sesión</Text>
+                <Text style={estilos.sesionNombre} numberOfLines={1}>
+                  {sesion.empleado.nombre}
+                </Text>
+              </View>
+              <Presionable
+                onPress={confirmarCierre}
+                accessibilityRole="button"
+                accessibilityLabel={`Cerrar la sesión de ${sesion.empleado.nombre}`}
+                estilo={estilos.botonCerrarSesion}
+              >
+                <Ionicons name="log-out-outline" size={18} color="#fca5a5" />
+                <Text style={estilos.botonCerrarSesionTexto}>Salir</Text>
+              </Presionable>
+            </View>
+
             {/* Soporte en una sola fila, con el boton de WhatsApp a la derecha. */}
             <Presionable
               onPress={abrirWhatsapp}
@@ -765,6 +796,29 @@ const estilos = StyleSheet.create({
   consejoTexto: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 14, fontFamily: FUENTE_BODY, lineHeight: 20 },
   barraFondo: { height: 3, borderRadius: 2, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.08)' },
   barraRelleno: { height: 3, borderRadius: 2 },
+
+  sesion: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  sesionEtiqueta: {
+    color: NEUTRAL_400,
+    fontSize: 11.5,
+    fontFamily: FUENTE_BODY_BOLD,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+  },
+  sesionNombre: { color: TEXTO_PRIMARIO, fontSize: 15.5, fontFamily: FUENTE_BODY_SEMI },
+  // Rojo suave: se distingue sin gritar; toda la pastilla se puede tocar.
+  botonCerrarSesion: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: 'rgba(248,113,113,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(248,113,113,0.4)',
+  },
+  botonCerrarSesionTexto: { color: '#fca5a5', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
 
   soporte: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
   soporteIcono: {

@@ -4,11 +4,13 @@
 // se desvanece hacia abajo y tres haces de luz diagonales, todo quieto (ver
 // FondoEntrada). Sobrio a proposito: nada de circulos ni manchas de color. Encima, todo es vidrio con
 // desenfoque real (ver vidrio.tsx): portada con el saludo y el nombre de la
-// empresa y, debajo, el login del bodeguero por PIN. Al entrar, la sesion
-// queda para todas las tabs (ver SesionContext.tsx): Despachos y Remisiones.
+// empresa y, debajo, el login del bodeguero solo con PIN (ver PantallaPin.tsx:
+// no se elige persona, el servidor la identifica por el PIN). Al entrar, la
+// sesion queda para todas las tabs (ver SesionContext.tsx): Despachos y
+// Remisiones.
 //
-// Si el celular ya tiene un acceso recordado (ver recuerdoLogin.ts) se abre
-// con la sede de la ultima persona ya elegida.
+// El celular lo comparten varios bodegueros: solo se recuerda la SEDE (ver
+// recuerdoLogin.ts), asi que se abre directo en el teclado del PIN.
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
@@ -23,15 +25,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { BlurTargetView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import type { Empleado, Sede } from './api';
-import PantallaLogin from './PantallaLogin';
+import PantallaPin from './PantallaPin';
 import { SOPORTE, abrirEnlace, estiloEntrada, saludo, useEntrada, useReducirMovimiento } from './PantallaInicio';
 import { guardarRecuerdo, leerRecuerdo, type RecuerdoLogin } from './recuerdoLogin';
 import type { Sesion } from './SesionContext';
 import { FUENTE_BODY_BOLD, FUENTE_BODY_SEMI, FUENTE_DISPLAY, TEXTO_PRIMARIO } from './tema';
-import { MARCA, ProveedorFondo, Vidrio } from './vidrio';
+import { MARCA, ProveedorFondo } from './vidrio';
 
 const LOGO = require('./assets/logo-empresa.jpg');
+// Ya no se recuerda el largo del PIN (no hay persona elegida); valor de relleno.
+const PIN_MAX_RECORDADO = 6;
 
 export default function PantallaEntrada({ onLogin }: { onLogin: (sesion: Sesion) => void }) {
   const reducirMovimiento = useReducirMovimiento();
@@ -145,7 +148,9 @@ function Entrada({
   const entrada = useEntrada(1, reducirMovimiento);
   const [{ texto: textoSaludo, icono: iconoSaludo }] = useState(() => saludo(new Date().getHours()));
 
-  // Recuerda quien entro (y el largo de su PIN) y recien ahi abre la sesion.
+  // Recuerda la sede del celular y recien ahi abre la sesion. El celular lo
+  // comparten varios bodegueros: usuarioId/largoPin se siguen guardando solo
+  // por compatibilidad con el formato de recuerdoLogin.ts, ya no se usan.
   const entrar = (sesion: Sesion, lugarId: string, usuarioId: string, largoPin: number) => {
     guardarRecuerdo({
       usuarios: { ...recuerdo.usuarios, [sesion.tipo]: { lugarId, usuarioId, largoPin } },
@@ -164,56 +169,50 @@ function Entrada({
       ),
   };
 
-  // Portada: tarjeta de marca de vidrio -- logo a la izquierda; saludo,
-  // nombre y "El Imperio" en dorado a la derecha; debajo el lema y, en el
-  // borde inferior, la franja dorado/verde.
+  // Encabezado compacto, sin tarjeta: el login muestra solo lo necesario para
+  // entrar (sede, personal, PIN). Logo con anillo verde, nombre de la empresa
+  // en una linea con "El Imperio" en dorado, el saludo como pastilla a la
+  // derecha y, debajo, una raya corta dorado/verde de la marca.
   const encabezado = (
-    <View style={estilos.encabezado}>
-      <Animated.View style={estiloEntrada(entrada[0])}>
-        <Vidrio style={estilos.tarjetaMarca} intensidad={40}>
-          <View style={estilos.filaMarca}>
-            <View style={estilos.marcoLogo}>
-              <Image source={LOGO} style={estilos.logo} resizeMode="cover" accessibilityLabel="Logo de la empresa" />
-            </View>
-            <View style={estilos.textosMarca}>
-              <View style={estilos.filaSaludo}>
-                <Ionicons name={iconoSaludo} size={13} color={MARCA.oro} />
-                <Text style={estilos.saludoTexto}>{textoSaludo}</Text>
-              </View>
-              <Text style={estilos.nombre} accessibilityRole="header" accessibilityLabel="Comercializadora El Imperio">
-                Comercializadora
-              </Text>
-              <Text style={estilos.nombreDestacado} importantForAccessibility="no">
-                El Imperio
-              </Text>
-            </View>
-          </View>
+    <Animated.View style={[estilos.encabezado, estiloEntrada(entrada[0])]}>
+      <View style={estilos.filaMarca}>
+        <View style={estilos.marcoLogo}>
+          <Image source={LOGO} style={estilos.logo} resizeMode="cover" accessibilityLabel="Logo de la empresa" />
+        </View>
+        <View style={estilos.textosMarca}>
+          <Text
+            style={estilos.nombre}
+            numberOfLines={1}
+            accessibilityRole="header"
+            accessibilityLabel="Comercializadora El Imperio, control de despachos"
+          >
+            El Imperio
+          </Text>
+          <Text style={estilos.lema} numberOfLines={1} importantForAccessibility="no">
+            Control de despachos
+          </Text>
+        </View>
+        <View style={estilos.pastillaSaludo}>
+          <Ionicons name={iconoSaludo} size={13} color={MARCA.oro} />
+          <Text style={estilos.saludoTexto} numberOfLines={1}>
+            {textoSaludo}
+          </Text>
+        </View>
+      </View>
 
-          <View style={estilos.separador} />
-          <View style={estilos.filaLema}>
-            <View style={estilos.iconoLema}>
-              <Ionicons name="cube-outline" size={14} color={TEXTO_PRIMARIO} />
-            </View>
-            <Text style={estilos.lema}>Control de despachos</Text>
-          </View>
-
-          {/* Franja de marca en el borde inferior: dorado y verde del logo. */}
-          <View style={estilos.franjaMarca} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <View style={[estilos.franja, { backgroundColor: MARCA.oro }]} />
-            <View style={[estilos.franja, { backgroundColor: MARCA.verde }]} />
-          </View>
-        </Vidrio>
-      </Animated.View>
-    </View>
+      {/* Raya de marca: dorado y verde del logo. */}
+      <View style={estilos.rayaMarca} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <View style={[estilos.raya, { backgroundColor: MARCA.oro }]} />
+        <View style={[estilos.raya, { backgroundColor: MARCA.verde }]} />
+      </View>
+    </Animated.View>
   );
 
   return (
-    <PantallaLogin
+    <PantallaPin
       encabezado={encabezado}
-      onLogin={(empleado, sede, largoPin) =>
-        entrar({ tipo: 'bodega', empleado: empleado as Empleado, sede: sede as Sede }, sede.id, empleado.id, largoPin)
-      }
-      usuarioRecordado={recuerdo.usuarios.bodega}
+      onLogin={(empleado, sede) => entrar({ tipo: 'bodega', empleado, sede }, sede.id, empleado.id, PIN_MAX_RECORDADO)}
+      sedeRecordadaId={recuerdo.usuarios.bodega?.lugarId}
       accionExtra={ayuda}
     />
   );
@@ -227,44 +226,42 @@ const estilos = StyleSheet.create({
   haz: { position: 'absolute', left: 0, width: 200 },
   hazAngosto: { width: 120 },
 
-  encabezado: { gap: 18, paddingTop: 12 },
+  encabezado: { gap: 14, paddingTop: 12, paddingHorizontal: 4 },
 
-  // Tarjeta de marca.
-  tarjetaMarca: { borderRadius: 26, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 20, gap: 14 },
-  filaMarca: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  filaMarca: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   // Logo con anillo verde de la marca.
   marcoLogo: {
-    width: 76,
-    height: 76,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 15,
     overflow: 'hidden',
-    borderWidth: 2.5,
+    borderWidth: 2,
     borderColor: MARCA.verde,
   },
   logo: { width: '100%', height: '100%' },
   textosMarca: { flex: 1 },
-  filaSaludo: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
+  nombre: { color: MARCA.oro, fontSize: 22, fontFamily: FUENTE_DISPLAY, lineHeight: 26 },
+  lema: { color: 'rgba(245,243,239,0.72)', fontSize: 13, fontFamily: FUENTE_BODY_SEMI },
+  // Saludo como pastilla de vidrio tenue, a la derecha.
+  pastillaSaludo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
   saludoTexto: {
-    color: MARCA.oro,
-    fontSize: 12,
+    color: TEXTO_PRIMARIO,
+    fontSize: 11,
     fontFamily: FUENTE_BODY_BOLD,
     textTransform: 'uppercase',
-    letterSpacing: 1.2,
+    letterSpacing: 0.8,
   },
-  nombre: { color: TEXTO_PRIMARIO, fontSize: 24, fontFamily: FUENTE_DISPLAY, lineHeight: 28 },
-  nombreDestacado: { color: MARCA.oro, fontSize: 24, fontFamily: FUENTE_DISPLAY, lineHeight: 28 },
-  separador: { height: 1, backgroundColor: 'rgba(255,255,255,0.12)' },
-  filaLema: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  iconoLema: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: MARCA.verde,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  lema: { flex: 1, color: 'rgba(245,243,239,0.82)', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
-  // Franja dorado/verde pegada al borde inferior de la tarjeta.
-  franjaMarca: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, flexDirection: 'row' },
-  franja: { flex: 1 },
+  // Raya corta dorado/verde debajo de la marca.
+  rayaMarca: { flexDirection: 'row', width: 56, height: 3, borderRadius: 2, overflow: 'hidden' },
+  raya: { flex: 1 },
 });

@@ -144,6 +144,12 @@ export function mensajeError(err: unknown, contexto?: ContextoError): string {
   if (esErrorHttp(err)) {
     const { status, detail } = err;
     if (status >= 500) return MENSAJE_SERVIDOR; // puede traer HTML/texto tecnico -- se ignora
+    // Login solo con PIN: 401 = PIN que no es de nadie; 409 (pin_repetido) y
+    // 429 (demasiados_intentos) traen un mensaje ya escrito para el usuario.
+    if (contexto === 'login' && status === 401) return 'PIN incorrecto';
+    if ((status === 409 || status === 429) && contexto === 'login' && typeof detail === 'string' && detail.trim()) {
+      return detail;
+    }
     if (status === 401 || status === 403) return MENSAJE_SESION;
     if ((status === 404 || status === 422) && typeof detail === 'string' && detail.trim()) {
       // Ya son mensajes de negocio escritos a mano en el backend

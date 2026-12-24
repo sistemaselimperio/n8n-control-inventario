@@ -1,7 +1,9 @@
-// Recuerda en el celular el ultimo acceso exitoso (quien entro y en que sede)
-// para que al abrir la app ya este elegida su sede, sin volver a elegirla. Solo se guardan ids y el largo del
-// PIN (para entrar al completar los digitos, sin tocar "Ingresar") -- nunca
-// el PIN ni la sesion: siempre hay que escribir el PIN para entrar.
+// Recuerda en el celular la sede del ultimo acceso exitoso para que al abrir
+// la app ya este elegida y se vaya directo al PIN (login solo con PIN, ver
+// PantallaPin.tsx: el celular lo comparten varios bodegueros, asi que ya no
+// se usa quien entro). usuarioId y largoPin se conservan solo por
+// compatibilidad con archivos ya guardados -- nunca el PIN ni la sesion:
+// siempre hay que escribir el PIN para entrar.
 //
 // Usa expo-file-system (ya instalado, ver api.ts) en vez de AsyncStorage: esa
 // seria una libreria nativa nueva y obligaria a generar otro .apk. En web
