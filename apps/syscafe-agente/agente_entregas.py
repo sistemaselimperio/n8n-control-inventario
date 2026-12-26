@@ -6,10 +6,17 @@ dentro de la carpeta de SysCafe, y nunca se lista el directorio: los archivos
 se abren por nombre) y envia al backend las facturas nuevas que tengan
 productos de bodega, para que queden pre-creadas como entregas pendientes.
 
-Solo usa la biblioteca estandar. Uso:
+Solo usa la biblioteca estandar. Cada lanzamiento del Programador de tareas (cada 1 minuto) revisa durante una
+ventana de ~50 s: cada 5 s mira solo el tamano de DOCUMENT.DBF y del IT del mes
+y, unicamente si cambio alguno, abre las tablas y lee lo nuevo desde los
+cursores. Una factura se envia cuando lleva 10 s sin cambios (los renglones se
+escriben unos segundos despues del encabezado). El bloqueo se mantiene toda la
+ventana, asi el proceso termina antes del siguiente lanzamiento.
+
+Uso:
   pythonw -I agente_entregas.py             # corrida normal (Programador de tareas, cada 1 minuto)
   python  -I agente_entregas.py --iniciar   # fija los cursores al final actual (sin historico)
-  python  -I agente_entregas.py --simular   # lee todo y muestra lo que enviaria, sin enviar ni guardar
+  python  -I agente_entregas.py --simular   # una sola pasada: lee todo y muestra lo que enviaria, sin enviar ni guardar
 
 Archivos propios (carpeta BASE, fuera de SysCafe): config.json, token.txt,
 estado.json, agente.log, agente.lock.
@@ -32,6 +39,7 @@ RUTA_TOKEN = BASE / "token.txt"
 RUTA_ESTADO = BASE / "estado.json"
 RUTA_LOG = BASE / "agente.log"
 RUTA_BLOQUEO = BASE / "agente.lock"
+RUTA_CACHE_ARTICULOS = BASE / "articulos_cache.json"  # copia local de ARTICULO.DBF (ver cargar_articulos)
 
 CONFIG_DEFECTO = {
     "contab_dir": "//26.178.1.119/SysCafe/Gestion1/Datos/FABIAN/Contab",
@@ -46,6 +54,10 @@ LOTE_MAX = 200
 DIAS_MAX_PENDIENTE = 3
 BLOQUEO_VENCE_SEG = 30 * 60
 LOG_MAX_BYTES = 1_000_000
+INTERVALO_REVISION_S = 5  # cada cuanto se miran los tamanos de los archivos dentro de la ventana
+VENTANA_S = 50  # no se inicia ninguna revision nueva pasado este tiempo (el proceso termina antes del siguiente lanzamiento)
+ESPERA_COMPLETA_S = 10  # segundos sin cambios para dar por completa una factura y enviarla
+MINUTOS_RELECTURA_ARTICULOS = 10  # pausa minima para releer ARTICULO.DBF si llega una referencia desconocida
 
 
 # ----------------------------------------------------------------------------- DBF (solo lectura)
@@ -157,10 +169,17 @@ def armar_facturas(pendientes: dict, lineas_por_clave: dict, articulos: dict, ex
     return facturas, descartadas
 
 
-def esta_lista(p: dict, corrida: int) -> bool:
+def esta_lista(p: dict, ahora: datetime) -> bool:
     """Los renglones se escriben a los pocos segundos del encabezado: una factura
-    se envia recien en una corrida posterior a la que la vio por primera vez."""
-    return p.get("corrida", corrida) < corrida
+    se envia cuando lleva ESPERA_COMPLETA_S sin cambios (ultimo_cambio). Un
+    pendiente de un estado.json viejo usa visto_en; sin ninguna marca valida se
+    considera lista."""
+    marca = p.get("ultimo_cambio") or p.get("visto_en")
+    try:
+        ultimo = datetime.fromisoformat(marca)
+    except (TypeError, ValueError):
+        return True
+    return (ahora - ultimo).total_seconds() >= ESPERA_COMPLETA_S
 
 
 def lotes(lista: list, tamano: int):
@@ -285,9 +304,27 @@ def iniciar(config: dict):
     registrar(f"INICIO: cursores DOCUMENT={estado['cursor_doc']} IT{mes}={estado['cursor_it']}")
 
 
-def leer_documentos(estado: dict, contab: Path, tipos: list[str]):
+def meses_a_leer(estado: dict) -> list[str]:
+    """Mes del cursor y, si ya cambio el mes, tambien el actual."""
+    hoy_mes = f"{date.today():%Y%m}"
+    return [estado["mes"]] + ([hoy_mes] if hoy_mes != estado["mes"] else [])
+
+
+def firmas_origen(contab: Path, estado: dict) -> tuple:
+    """Tamanos de DOCUMENT.DBF y de los IT a leer, sin abrir ninguna tabla.
+    Un IT que aun no existe cuenta como None; un DOCUMENT ausente lanza OSError."""
+    firmas = [(contab / "DOCUMENT.DBF").stat().st_size]
+    for mes in meses_a_leer(estado):
+        try:
+            firmas.append(archivo_it(contab, mes).stat().st_size)
+        except FileNotFoundError:
+            firmas.append(None)
+    return tuple(firmas)
+
+
+def leer_documentos(estado: dict, contab: Path, tipos: list[str], ahora: datetime | None = None):
     doc = TablaDbf(contab / "DOCUMENT.DBF")
-    ahora = datetime.now().isoformat(timespec="seconds")
+    ahora = (ahora or datetime.now()).isoformat(timespec="seconds")
     for _, r in doc.leer(estado["cursor_doc"], doc.total):
         tipo = str(r.get("TIPO", "")).strip().upper()
         if tipo not in tipos or r["_borrado"] or r.get("ANULADO"):
@@ -301,20 +338,19 @@ def leer_documentos(estado: dict, contab: Path, tipos: list[str]):
             "fecha": fecha_doc(r),
             "bodega": str(r.get("BODEGA1", "")).strip() or None,
             "visto_en": ahora,
+            "ultimo_cambio": ahora,
             "corrida": estado["corrida"],
             "lineas": estado["huerfanas"].pop(k, {}).get("lineas", []),
         }
     estado["cursor_doc"] = doc.total
 
 
-def leer_renglones(estado: dict, contab: Path, tipos: list[str]):
+def leer_renglones(estado: dict, contab: Path, tipos: list[str], ahora: datetime | None = None):
     """IT{AAAAMM}: renglones 1435 de las facturas pendientes. Si cambio el mes,
     primero termina el archivo del mes anterior desde su cursor y luego empieza
     el nuevo desde 0."""
-    hoy_mes = f"{date.today():%Y%m}"
-    meses = [estado["mes"]] + ([hoy_mes] if hoy_mes != estado["mes"] else [])
-    ahora = datetime.now().isoformat(timespec="seconds")
-    for mes in meses:
+    ahora = (ahora or datetime.now()).isoformat(timespec="seconds")
+    for mes in meses_a_leer(estado):
         ruta = archivo_it(contab, mes)
         if not ruta.exists():
             continue
@@ -328,6 +364,7 @@ def leer_renglones(estado: dict, contab: Path, tipos: list[str]):
             linea = {"ARTRELA": r["ARTRELA"], "ARTCANT": r["ARTCANT"], "CODPUC": r["CODPUC"], "_borrado": False}
             if k in estado["pendientes"]:
                 estado["pendientes"][k]["lineas"].append(linea)
+                estado["pendientes"][k]["ultimo_cambio"] = ahora
             else:
                 # Renglon que llega antes que su encabezado: se guarda hasta que aparezca.
                 h = estado["huerfanas"].setdefault(k, {"lineas": [], "visto_en": ahora})
@@ -335,16 +372,31 @@ def leer_renglones(estado: dict, contab: Path, tipos: list[str]):
         estado["mes"], estado["cursor_it"] = mes, it.total
 
 
-def cargar_articulos(contab: Path, referencias: set[str]) -> dict:
-    articulos = {}
+def cargar_articulos(contab: Path, referencias: set[str], ahora: datetime | None = None) -> dict:
+    """Detalle y unidad de las referencias pedidas. ARTICULO.DBF por la VPN tarda ~30 s,
+    asi que se lee completo y se guarda en RUTA_CACHE_ARTICULOS: se relee al cambiar el
+    dia, o si falta una referencia (producto nuevo) y ya pasaron MINUTOS_RELECTURA_ARTICULOS."""
     if not referencias:
-        return articulos
-    tabla = TablaDbf(contab / "ARTICULO.DBF")
-    for _, r in tabla.leer(0, tabla.total):
-        ref = str(r.get("REFERENCIA", "")).strip()
-        if ref in referencias and not r["_borrado"]:
-            articulos[ref] = {"detalle": r.get("DETALLE", ""), "unidad": r.get("UNIDAD", "")}
-    return articulos
+        return {}
+    ahora = ahora or datetime.now()
+    cache = cargar_json(RUTA_CACHE_ARTICULOS, {})
+    try:
+        leido_en = datetime.fromisoformat(cache.get("leido_en", ""))
+    except ValueError:
+        leido_en = None
+    del_dia = leido_en is not None and leido_en.date() == ahora.date()
+    catalogo = cache.get("articulos", {}) if del_dia else {}
+    faltan = referencias - catalogo.keys()
+    pausa_vencida = leido_en is None or ahora - leido_en > timedelta(minutes=MINUTOS_RELECTURA_ARTICULOS)
+    if not del_dia or (faltan and pausa_vencida):
+        catalogo = {}
+        tabla = TablaDbf(contab / "ARTICULO.DBF")
+        for _, r in tabla.leer(0, tabla.total):
+            ref = str(r.get("REFERENCIA", "")).strip()
+            if ref and not r["_borrado"]:
+                catalogo[ref] = {"detalle": r.get("DETALLE", ""), "unidad": r.get("UNIDAD", "")}
+        guardar_json(RUTA_CACHE_ARTICULOS, {"leido_en": ahora.isoformat(timespec="seconds"), "articulos": catalogo})
+    return {ref: catalogo[ref] for ref in referencias if ref in catalogo}
 
 
 # ----------------------------------------------------------------------------- una corrida
@@ -374,6 +426,68 @@ def enviar_facturas(url: str, token: str, facturas: list[dict]):
     return cerradas, False
 
 
+def procesar_listos(estado: dict, contab: Path, api: str, token: str, excepciones: set,
+                    ahora: datetime) -> tuple[bool, bool]:
+    """Descarta lo vencido, arma y envia las facturas ya completas.
+    Devuelve (intento_enviar, hubo_error_reintentable)."""
+    for k in [k for k, p in estado["pendientes"].items() if vencida(p, ahora)]:
+        registrar(f"DESCARTADA por antigua (> {DIAS_MAX_PENDIENTE} dias) {k}")
+        del estado["pendientes"][k]
+    for k in [k for k, h in estado["huerfanas"].items() if vencida(h, ahora)]:
+        del estado["huerfanas"][k]
+
+    listos = {k: p for k, p in estado["pendientes"].items() if esta_lista(p, ahora)}
+    referencias = {str(r["ARTRELA"]).strip() for p in listos.values() for r in p["lineas"]}
+    articulos = cargar_articulos(contab, referencias)
+    facturas, descartadas = armar_facturas(
+        listos, {k: p["lineas"] for k, p in listos.items()}, articulos, excepciones
+    )
+    for k in descartadas:
+        registrar(f"DESCARTADA sin productos de bodega {k}")
+        del estado["pendientes"][k]
+    if not facturas:
+        return False, False
+    cerradas, reintentar = enviar_facturas(f"{api}/syscafe/facturas", token, facturas)
+    for k in cerradas:
+        estado["pendientes"].pop(k, None)
+    return True, reintentar
+
+
+def correr_ventana(estado: dict, contab: Path, tipos: list[str], api: str, token: str, excepciones: set,
+                   *, ahora_fn=datetime.now, dormir=time.sleep, reloj=time.monotonic):
+    """Revisa SysCafe durante VENTANA_S: cada INTERVALO_REVISION_S compara tamanos y solo
+    si cambiaron abre las tablas. Guarda estado.json cuando cambia. Un OSError (VPN
+    caida) registra un aviso y cierra la ventana; la proxima corrida reintenta."""
+    inicio = reloj()
+    firma_previa = None
+    latido_enviado = False
+    while True:
+        antes = json.dumps(estado, sort_keys=True)
+        try:
+            firma = firmas_origen(contab, estado)
+            if firma != firma_previa:
+                firma_previa = firma  # se anota antes de leer: si crece mientras se lee, el proximo tick relee
+                ahora = ahora_fn()
+                leer_documentos(estado, contab, tipos, ahora)
+                leer_renglones(estado, contab, tipos, ahora)
+            intento_envio, reintentar = procesar_listos(estado, contab, api, token, excepciones, ahora_fn())
+            if json.dumps(estado, sort_keys=True) != antes:
+                guardar_json(RUTA_ESTADO, estado)
+            if reintentar:
+                return  # API caida: no insistir cada pocos segundos; la proxima corrida reintenta
+        except OSError as e:
+            registrar(f"AVISO: sin acceso a SysCafe ({type(e).__name__}: {e}); se cierra la ventana y la proxima corrida reintenta")
+            return
+        if not latido_enviado and not intento_envio:
+            codigo, _ = pedir("POST", f"{api}/syscafe/facturas", token, {"facturas": []})  # latido
+            if codigo != 200:
+                registrar(f"AVISO: latido sin respuesta (HTTP {codigo})")
+        latido_enviado = True  # a lo sumo un latido por lanzamiento, y solo en el primer tick
+        dormir(INTERVALO_REVISION_S)
+        if reloj() - inicio >= VENTANA_S:
+            return
+
+
 def ejecutar(simular: bool):
     config = cargar_config()
     estado = cargar_json(RUTA_ESTADO, None)
@@ -394,7 +508,7 @@ def ejecutar(simular: bool):
     estado.setdefault("huerfanas", {})
     estado.setdefault("excepciones", [])
 
-    # Excepciones: del backend en cada corrida; si falla se usa la ultima lista guardada.
+    # Excepciones: del backend una vez por lanzamiento; si falla se usa la ultima lista guardada.
     if api and token:
         codigo, resp = pedir("GET", f"{api}/syscafe/excepciones", token)
         if codigo == 200 and isinstance(resp.get("referencias"), list):
@@ -403,39 +517,19 @@ def ejecutar(simular: bool):
             registrar(f"AVISO: no se pudieron leer las excepciones (HTTP {codigo}); se usa la lista guardada")
     excepciones = set(estado["excepciones"])
 
-    leer_documentos(estado, contab, tipos)
-    leer_renglones(estado, contab, tipos)
-
-    ahora = datetime.now()
-    for k in [k for k, p in estado["pendientes"].items() if vencida(p, ahora)]:
-        registrar(f"DESCARTADA por antigua (> {DIAS_MAX_PENDIENTE} dias) {k}")
-        del estado["pendientes"][k]
-    for k in [k for k, h in estado["huerfanas"].items() if vencida(h, ahora)]:
-        del estado["huerfanas"][k]
-
-    listos = {k: p for k, p in estado["pendientes"].items() if esta_lista(p, estado["corrida"])}
-    referencias = {str(r["ARTRELA"]).strip() for p in listos.values() for r in p["lineas"]}
-    articulos = cargar_articulos(contab, referencias)
-    facturas, descartadas = armar_facturas(
-        listos, {k: p["lineas"] for k, p in listos.items()}, articulos, excepciones
-    )
-
     if simular:
+        # Una sola pasada, sin espera ni envio ni estado: se muestra todo lo leido.
+        leer_documentos(estado, contab, tipos)
+        leer_renglones(estado, contab, tipos)
+        referencias = {str(r["ARTRELA"]).strip() for p in estado["pendientes"].values() for r in p["lineas"]}
+        articulos = cargar_articulos(contab, referencias)
+        facturas, descartadas = armar_facturas(
+            estado["pendientes"], {k: p["lineas"] for k, p in estado["pendientes"].items()}, articulos, excepciones
+        )
         print(json.dumps({"facturas": facturas, "sin_items_de_bodega": descartadas}, ensure_ascii=False, indent=1))
         return
 
-    for k in descartadas:
-        del estado["pendientes"][k]
-    cerradas: set[str] = set()
-    if facturas:
-        cerradas, _ = enviar_facturas(f"{api}/syscafe/facturas", token, facturas)
-    else:
-        codigo, _ = pedir("POST", f"{api}/syscafe/facturas", token, {"facturas": []})  # latido
-        if codigo != 200:
-            registrar(f"AVISO: latido sin respuesta (HTTP {codigo})")
-    for k in cerradas:
-        estado["pendientes"].pop(k, None)
-    guardar_json(RUTA_ESTADO, estado)
+    correr_ventana(estado, contab, tipos, api, token, excepciones)
 
 
 def main():

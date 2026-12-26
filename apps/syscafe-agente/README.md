@@ -37,11 +37,19 @@ Ejecute `--iniciar` una sola vez antes de programar la tarea.
 
 ## Cómo funciona
 
-Cada corrida lee los registros nuevos de `DOCUMENT` (omite borrados, anulados y tipos no configurados) y los renglones
-nuevos de `IT{AAAAMM}` (solo cuenta `1435`; maneja el cambio de mes). Una factura se envía en una corrida posterior a
-la que la vio por primera vez, con las cantidades de bodega sumadas por referencia. Los envíos son de máximo 200 facturas;
-siempre hay al menos un envío por corrida (si no hay facturas, va vacío y sirve de latido). Ante error de red, 5xx, 401 o 503
-las facturas se conservan y se reintentan; las que lleven más de 3 días pendientes se descartan con una línea en el log.
+Cada lanzamiento revisa durante una ventana de ~50 s (`VENTANA_S`), manteniendo `agente.lock` todo ese tiempo, y termina
+antes del siguiente lanzamiento del Programador. Cada 5 s (`INTERVALO_REVISION_S`) solo consulta el **tamaño** de `DOCUMENT.DBF`
+y del `IT{AAAAMM}` del mes (y del mes nuevo si cambió); únicamente cuando alguno cambió abre las tablas y lee los registros nuevos
+de `DOCUMENT` (omite borrados, anulados y tipos no configurados) y los renglones nuevos de `IT` (solo cuenta `1435`; maneja el
+cambio de mes).
+
+Una factura se envía cuando lleva 10 s sin cambios (`ESPERA_COMPLETA_S`; se mide desde que se creó o recibió su último renglón,
+campo `ultimo_cambio` en `estado.json`), con las cantidades de bodega sumadas por referencia. Los envíos son de máximo 200
+facturas. Se manda un latido (envío vacío) como máximo una vez por lanzamiento, y solo si en el primer ciclo no hubo envío.
+Las facturas sin productos de bodega se descartan y quedan en el log (`DESCARTADA sin productos de bodega FEI-123`), útil para
+detectar excepciones que falten. Ante error de red, 5xx, 401 o 503 las facturas se conservan y se reintentan; las que lleven
+más de 3 días pendientes se descartan con una línea en el log. Si SysCafé no responde (VPN caída, `OSError`) se registra un aviso y
+la ventana termina; la siguiente corrida reintenta. `--simular` hace una sola pasada, sin ventana, sin enviar y sin guardar.
 
 ## Pruebas
 

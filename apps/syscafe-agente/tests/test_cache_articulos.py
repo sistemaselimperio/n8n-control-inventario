@@ -1,0 +1,60 @@
+"""Cache local de ARTICULO.DBF: leerlo por la VPN tarda ~30 s, asi que se lee
+completo a lo sumo una vez al dia (o si aparece una referencia nueva, con pausa)."""
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import agente_entregas as ag  # noqa: E402
+
+
+class TablaArticulos:
+    lecturas = 0
+
+    def __init__(self, ruta):
+        TablaArticulos.lecturas += 1
+        self.total = 2
+
+    def leer(self, desde, hasta):
+        yield 0, {"REFERENCIA": "A1 ", "DETALLE": "ARROZ", "UNIDAD": "BULTO", "_borrado": False}
+        yield 1, {"REFERENCIA": "B2", "DETALLE": "VIEJO", "UNIDAD": "KILO", "_borrado": True}
+
+
+def preparar(tmp_path, monkeypatch):
+    TablaArticulos.lecturas = 0
+    monkeypatch.setattr(ag, "TablaDbf", TablaArticulos)
+    monkeypatch.setattr(ag, "RUTA_CACHE_ARTICULOS", tmp_path / "articulos_cache.json")
+
+
+def test_segunda_consulta_del_dia_no_vuelve_a_leer_syscafe(tmp_path, monkeypatch):
+    preparar(tmp_path, monkeypatch)
+    t = datetime(2026, 12, 26, 9, 0)
+    assert ag.cargar_articulos(tmp_path, {"A1"}, t) == {"A1": {"detalle": "ARROZ", "unidad": "BULTO"}}
+    assert ag.cargar_articulos(tmp_path, {"A1"}, t + timedelta(hours=3)) == {"A1": {"detalle": "ARROZ", "unidad": "BULTO"}}
+    assert TablaArticulos.lecturas == 1
+
+
+def test_al_cambiar_el_dia_se_vuelve_a_leer(tmp_path, monkeypatch):
+    preparar(tmp_path, monkeypatch)
+    ag.cargar_articulos(tmp_path, {"A1"}, datetime(2026, 12, 26, 18, 0))
+    ag.cargar_articulos(tmp_path, {"A1"}, datetime(2026, 12, 27, 7, 0))
+    assert TablaArticulos.lecturas == 2
+
+
+def test_referencia_desconocida_relee_solo_tras_una_pausa(tmp_path, monkeypatch):
+    preparar(tmp_path, monkeypatch)
+    t = datetime(2026, 12, 26, 9, 0)
+    ag.cargar_articulos(tmp_path, {"A1"}, t)
+    assert ag.cargar_articulos(tmp_path, {"NUEVA"}, t + timedelta(minutes=1)) == {}
+    assert TablaArticulos.lecturas == 1  # no relee al minuto
+    ag.cargar_articulos(tmp_path, {"NUEVA"}, t + timedelta(minutes=ag.MINUTOS_RELECTURA_ARTICULOS + 1))
+    assert TablaArticulos.lecturas == 2
+
+
+def test_borrados_no_entran_y_sin_referencias_no_lee(tmp_path, monkeypatch):
+    preparar(tmp_path, monkeypatch)
+    t = datetime(2026, 12, 26, 9, 0)
+    assert ag.cargar_articulos(tmp_path, set(), t) == {}
+    assert TablaArticulos.lecturas == 0
+    assert ag.cargar_articulos(tmp_path, {"B2"}, t) == {}
