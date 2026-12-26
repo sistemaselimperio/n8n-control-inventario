@@ -15,12 +15,20 @@ no llegan facturas nuevas a la app; cuando el servidor arranca, envía las que s
 
 ## Paso 1 — Instalar Python en el servidor (solo la primera vez)
 
-1. En el servidor, descargue Python 3.12 de https://www.python.org/downloads/windows/
-   (“Windows installer (64-bit)”).
-2. Al instalar, marque **“Add python.exe to PATH”** y elija **“Customize installation”**.
-3. En la segunda pantalla marque **“Install Python 3.12 for all users”** y termine la instalación.
+El servidor es **Windows Server 2012**. La versión de Python depende de cuál sea exactamente
+(se ve en Inicio → clic derecho en “Equipo” → Propiedades):
 
-Si el servidor ya tiene Python 3.10 o superior para todos los usuarios, puede saltar este paso.
+| Servidor | Python a instalar |
+|---|---|
+| Windows Server 2012 **R2** | Python **3.12** (“Windows installer (64-bit)”). Si el instalador no arranca o falla, use 3.8.10. |
+| Windows Server 2012 (sin R2) | Python **3.8.10**: https://www.python.org/downloads/release/python-3810/ → “Windows installer (64-bit)” |
+
+1. Al instalar, marque **“Add Python to PATH”** y elija **“Customize installation”**.
+2. En la segunda pantalla marque **“Install for all users”** y termine la instalación.
+3. Si el instalador se queja de un componente faltante (Universal CRT / KB2999226), instale primero
+   las actualizaciones de Windows del servidor y vuelva a intentarlo.
+
+Si el servidor ya tiene Python 3.8 o superior para todos los usuarios, puede saltar este paso.
 
 ## Paso 2 — Preparar el paquete en el PC de oficina
 
@@ -58,7 +66,8 @@ Copie la carpeta `paquete-agente-entregas` completa al servidor, por ejemplo a s
    - busca Python;
    - encuentra solo la carpeta `Contab` de SysCafé en el disco del servidor;
    - copia el agente a `C:\AgenteEntregas` (solo administradores pueden abrir esa carpeta);
-   - prueba la conexión con la app y una lectura de SysCafé que no envía nada;
+   - prueba la conexión con la app (también desde Python, por el certificado HTTPS) y una lectura
+     de SysCafé que no envía nada;
    - crea la tarea “SysCafe Entregas” cada 1 minuto y espera la primera corrida.
 
    Al final debe decir **“Instalación terminada.”**
@@ -68,6 +77,12 @@ Si dice que no encuentra la carpeta Contab, indíquela a mano (cambie la ruta po
 ```powershell
 powershell -ExecutionPolicy Bypass -File instalar_en_servidor.ps1 -ContabDir "D:\SysCafe\Gestion1\Datos\FABIAN\Contab"
 ```
+
+Si dice que **Python no pudo conectarse por HTTPS**: a los Server 2012 sin actualizar les falta
+el certificado raíz de Let's Encrypt. Descargue https://letsencrypt.org/certs/isrgrootx1.der en el
+servidor, ábralo con doble clic → “Instalar certificado” → “Equipo local” → “Colocar todos los
+certificados en el siguiente almacén” → “Entidades de certificación raíz de confianza”, y vuelva a
+correr el instalador.
 
 ## Paso 5 — Comprobar
 

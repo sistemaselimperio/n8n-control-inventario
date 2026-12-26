@@ -33,23 +33,25 @@ foreach ($archivo in "agente_entregas.py", "config.json", "token.txt", "estado.j
 }
 
 # --- 1. Python ------------------------------------------------------------------------
-Paso "Buscando Python 3.10 o superior"
+Paso "Buscando Python 3.8 o superior"
 $python = $null
 $candidatos = @(
     "C:\Program Files\Python313\python.exe",
     "C:\Program Files\Python312\python.exe",
     "C:\Program Files\Python311\python.exe",
-    "C:\Program Files\Python310\python.exe"
+    "C:\Program Files\Python310\python.exe",
+    "C:\Program Files\Python39\python.exe",
+    "C:\Program Files\Python38\python.exe"
 )
 foreach ($c in $candidatos) { if (Test-Path $c) { $python = $c; break } }
 if (-not $python -and (Get-Command py -ErrorAction SilentlyContinue)) {
     $python = (& py -3 -c "import sys; print(sys.executable)").Trim()
 }
 if (-not $python) {
-    Falla "No hay Python. Instale Python 3.12 desde python.org marcando 'Install for all users' y 'Add python.exe to PATH', y vuelva a correr este script."
+    Falla "No hay Python. Instale Python (3.12 en Server 2012 R2; 3.8.10 en Server 2012) desde python.org marcando 'Install for all users' y 'Add python.exe to PATH', y vuelva a correr este script."
 }
 $version = (& $python -I -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
-if ([version]$version -lt [version]"3.10") { Falla "Python $version es muy viejo; se necesita 3.10 o superior." }
+if ([version]$version -lt [version]"3.8") { Falla "Python $version es muy viejo; se necesita 3.8 o superior." }
 $pythonw = Join-Path (Split-Path $python) "pythonw.exe"
 if (-not (Test-Path $pythonw)) { Falla "No se encontro pythonw.exe junto a $python." }
 Write-Host "Python $version en $python"
@@ -105,6 +107,14 @@ try {
 } catch {
     Falla "El servidor no tiene salida a $($config.api_url): $($_.Exception.Message)"
 }
+
+Paso "Probando conexion desde Python (certificado HTTPS)"
+$urlEstado = $config.api_url.TrimEnd("/") + "/syscafe/estado"
+& $python -I -c "import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=20).read()" $urlEstado
+if ($LASTEXITCODE -ne 0) {
+    Falla "Python no pudo conectarse por HTTPS. En Server 2012 suele faltar el certificado raiz 'ISRG Root X1': instale las actualizaciones de Windows o importe ese certificado (https://letsencrypt.org/certs/isrgrootx1.der) en 'Entidades de certificacion raiz de confianza' del equipo, y vuelva a correr el script."
+}
+Write-Host "OK."
 
 Paso "Probando lectura de SysCafe (simulacion: no envia ni guarda nada)"
 Push-Location $Destino

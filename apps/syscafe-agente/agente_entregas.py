@@ -22,6 +22,8 @@ Archivos propios (carpeta BASE, fuera de SysCafe): config.json, token.txt,
 estado.json, agente.log, agente.lock.
 """
 
+from __future__ import annotations  # anotaciones modernas tambien en Python 3.8 (Windows Server 2012)
+
 import argparse
 import json
 import os
