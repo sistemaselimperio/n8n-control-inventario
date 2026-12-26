@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Tex
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
 // manipulateAsync es la API "legacy" de este paquete (SDK 57 la reemplazo por
 // una API contextual/orientada a objetos, ver ImageManipulator.manipulate) --
 // se usa igual aca por ser mas simple para un solo rotate() puntual, sin
@@ -30,7 +31,6 @@ import {
 import { comprimirParaEnvio, formatearIdentificador, useEntrega } from './EntregaContext';
 import {
   ACENTO,
-  ContenidoBoton,
   FUENTE_BODY,
   FUENTE_BODY_SEMI,
   FUENTE_DISPLAY,
@@ -43,6 +43,7 @@ import {
   TEXTO_SOBRE_ACENTO,
 } from './tema';
 import type { DespachosStackParamList } from './Navegacion';
+import { DEGRADADO_ACENTO } from './vidrio';
 
 type Props = NativeStackScreenProps<DespachosStackParamList, 'Captura'>;
 
@@ -150,9 +151,11 @@ function BotonSobreFoto({
       onPress={onPress}
       disabled={deshabilitado}
       hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={etiqueta}
       style={({ pressed }) => [estilosFoto.botonSobreFoto, pressed && { opacity: 0.7 }]}
     >
-      <Ionicons name={icono} size={18} color={TEXTO_PRIMARIO} />
+      <Ionicons name={icono} size={20} color={TEXTO_PRIMARIO} />
       <Text style={estilosFoto.botonSobreFotoTexto}>{etiqueta}</Text>
     </Pressable>
   );
@@ -635,34 +638,37 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
         <View style={styles.acciones}>
           {/* Una sola accion principal grande: tomar la foto, o enviarla si
               ya esta. El resto queda como botones chicos lado a lado. */}
-          {foto ? (
-            <Pressable
-              disabled={!puedeEnviar}
-              style={({ pressed }) => [
-                styles.boton,
-                styles.botonPrimario,
-                estilosFoto.botonPrincipal,
-                !puedeEnviar && styles.botonDeshabilitado,
-                pressed && puedeEnviar && styles.botonPresionado,
-              ]}
-              onPress={enviar}
-            >
-              <ContenidoBoton color={TEXTO_SOBRE_ACENTO} icono="checkmark-circle-outline" texto={cargando ? 'Procesando...' : 'Enviar y procesar'} />
-            </Pressable>
-          ) : (
-            <Pressable
-              disabled={cargando}
-              style={({ pressed }) => [
-                styles.boton,
-                styles.botonPrimario,
-                estilosFoto.botonPrincipal,
-                pressed && styles.botonPresionado,
-              ]}
-              onPress={tomarFoto}
-            >
-              <ContenidoBoton color={TEXTO_SOBRE_ACENTO} icono="camera-outline" texto="Tomar foto" />
-            </Pressable>
-          )}
+          {/* Una sola accion principal grande: tomar la foto, o enviarla si
+              ya esta. Dorado con degradado, icono en disco oscuro. */}
+          <Pressable
+            disabled={foto ? !puedeEnviar : cargando}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: foto ? !puedeEnviar : cargando, busy: cargando }}
+            onPress={foto ? enviar : tomarFoto}
+            style={({ pressed }) => [
+              estilosFoto.botonPrincipal,
+              (foto ? !puedeEnviar : cargando) && estilosFoto.botonApagado,
+              pressed && estilosFoto.botonPresionado,
+            ]}
+          >
+            <LinearGradient colors={DEGRADADO_ACENTO} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+            <View style={estilosFoto.discoBoton}>
+              {cargando ? (
+                <ActivityIndicator color={ACENTO} size="small" />
+              ) : (
+                <Ionicons name={foto ? 'send' : 'camera'} size={20} color={ACENTO} />
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={estilosFoto.botonPrincipalTexto}>
+                {foto ? (cargando ? 'Procesando…' : 'Enviar y procesar') : 'Tomar foto'}
+              </Text>
+              <Text style={estilosFoto.botonPrincipalSub}>
+                {foto ? `Se lee la ${esRemision ? 'remisión' : 'factura'} y sigues con cantidades` : 'Abre la cámara del celular'}
+              </Text>
+            </View>
+            {!cargando ? <Ionicons name="arrow-forward" size={22} color={TEXTO_SOBRE_ACENTO} /> : null}
+          </Pressable>
 
           <View style={estilosFoto.filaSecundaria}>
             <Pressable
@@ -670,7 +676,9 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
               style={({ pressed }) => [estilosFoto.botonSecundario, pressed && styles.botonPresionado]}
               onPress={elegirDeGaleria}
             >
-              <Ionicons name="images-outline" size={19} color={TEXTO_PRIMARIO} />
+              <View style={estilosFoto.discoSecundario}>
+                <Ionicons name="images" size={18} color={ACENTO} />
+              </View>
               <Text style={estilosFoto.botonSecundarioTexto}>{foto ? 'Otra de galería' : 'Desde galería'}</Text>
             </Pressable>
 
@@ -682,7 +690,9 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
                 navigation.navigate('Buscar');
               }}
             >
-              <Ionicons name="search-outline" size={19} color={TEXTO_PRIMARIO} />
+              <View style={estilosFoto.discoSecundario}>
+                <Ionicons name="search" size={18} color={ACENTO} />
+              </View>
               <Text style={estilosFoto.botonSecundarioTexto}>Buscar por número</Text>
             </Pressable>
           </View>
@@ -777,15 +787,18 @@ const estilosFoto = StyleSheet.create({
     gap: 8,
   },
   botonSobreFoto: {
-    minHeight: 40,
-    flexDirection: 'row',
+    flex: 1,
+    maxWidth: 110,
+    minHeight: 56,
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    backgroundColor: 'rgba(8,22,51,0.82)',
+    justifyContent: 'center',
+    gap: 3,
+    borderRadius: 16,
+    backgroundColor: 'rgba(8,22,51,0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
   },
-  botonSobreFotoTexto: { color: TEXTO_PRIMARIO, fontSize: 13.5, fontFamily: FUENTE_BODY_SEMI },
+  botonSobreFotoTexto: { color: TEXTO_PRIMARIO, fontSize: 13, fontFamily: FUENTE_BODY_SEMI },
   velo: {
     position: 'absolute',
     top: 0,
@@ -801,19 +814,47 @@ const estilosFoto = StyleSheet.create({
   },
   veloTexto: { color: TEXTO_PRIMARIO, fontSize: 15, fontFamily: FUENTE_BODY_SEMI, textAlign: 'center' },
   tarjetaTraslado: { borderColor: 'rgba(251,191,36,0.45)' },
-  botonPrincipal: { paddingVertical: 18, borderRadius: 18 },
+  botonPrincipal: {
+    minHeight: 72,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    overflow: 'hidden',
+  },
+  botonApagado: { opacity: 0.45 },
+  botonPresionado: { opacity: 0.85 },
+  discoBoton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: TEXTO_SOBRE_ACENTO,
+  },
+  botonPrincipalTexto: { color: TEXTO_SOBRE_ACENTO, fontSize: 19, fontFamily: FUENTE_DISPLAY, lineHeight: 24 },
+  botonPrincipalSub: { color: 'rgba(11,29,69,0.75)', fontSize: 13, fontFamily: FUENTE_BODY_SEMI },
   filaSecundaria: { flexDirection: 'row', gap: 10 },
   botonSecundario: {
     flex: 1,
-    minHeight: 52,
+    minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    borderRadius: 16,
+    gap: 10,
+    paddingHorizontal: 12,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.14)',
     backgroundColor: '#0f2350',
   },
-  botonSecundarioTexto: { color: TEXTO_PRIMARIO, fontSize: 14.5, fontFamily: FUENTE_BODY_SEMI },
+  discoSecundario: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(245,197,66,0.14)',
+  },
+  botonSecundarioTexto: { flexShrink: 1, color: TEXTO_PRIMARIO, fontSize: 14.5, fontFamily: FUENTE_BODY_SEMI },
 });
