@@ -9,8 +9,8 @@
 // sesion queda para todas las tabs (ver SesionContext.tsx): Despachos y
 // Remisiones.
 //
-// El celular lo comparten varios bodegueros: solo se recuerda la SEDE (ver
-// recuerdoLogin.ts), asi que se abre directo en el teclado del PIN.
+// Cada usuario es una seccion con su sede asignada: el PIN basta para saber
+// quien y donde, asi que se abre directo en el teclado del PIN.
 import { useEffect, useRef, useState } from 'react';
 import {
   Animated,
@@ -170,7 +170,7 @@ function Entrada({
   };
 
   // Encabezado compacto, sin tarjeta: el login muestra solo lo necesario para
-  // entrar (sede, personal, PIN). Logo con anillo verde, nombre de la empresa
+  // entrar (el PIN). Logo con anillo verde, nombre de la empresa
   // en una linea con "El Imperio" en dorado, el saludo como pastilla a la
   // derecha y, debajo, una raya corta dorado/verde de la marca.
   const encabezado = (
@@ -212,7 +212,6 @@ function Entrada({
     <PantallaPin
       encabezado={encabezado}
       onLogin={(empleado, sede) => entrar({ tipo: 'bodega', empleado, sede }, sede.id, empleado.id, PIN_MAX_RECORDADO)}
-      sedeRecordadaId={recuerdo.usuarios.bodega?.lugarId}
       accionExtra={ayuda}
     />
   );
