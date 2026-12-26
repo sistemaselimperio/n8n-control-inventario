@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, Easing, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import { fetchSedes, loginSoloPin, type Empleado, type Sede } from './api';
 import EvitarTeclado from './EvitarTeclado';
 import { mensajeError } from './errorMessages';
-import { estiloEntrada, useReducirMovimiento } from './PantallaInicio';
+import { useReducirMovimiento } from './PantallaInicio';
 import { BotonDegradado, MARCA, vibrar } from './vidrio';
 import { FUENTE_BODY, FUENTE_BODY_BOLD, FUENTE_BODY_SEMI, FUENTE_DISPLAY, NEUTRAL_400, TEXTO_PRIMARIO } from './tema';
 
@@ -20,11 +20,15 @@ import { FUENTE_BODY, FUENTE_BODY_BOLD, FUENTE_BODY_SEMI, FUENTE_DISPLAY, NEUTRA
 // teclado). Con 6 digitos entra solo; con 4 o 5 se toca "Ingresar". Al entrar,
 // los recuadros pasan a verde y se saluda a la seccion con su sede un instante
 // antes de abrir Inicio: como el celular es compartido, confirma quien entro.
+//
+// Animaciones al minimo: los celulares de bodega son de gama baja. Solo queda
+// la sacudida corta del PIN incorrecto (una vez, en el hilo nativo); nada en
+// bucle ni entradas animadas.
 
 const PIN_MIN = 4;
 const PIN_MAX = 6;
 // Cuanto se ve el saludo antes de abrir Inicio.
-const BIENVENIDA_MS = 950;
+const BIENVENIDA_MS = 800;
 const MENSAJE_SIN_SEDE = 'Tu sección no tiene una sede activa. Pide a un administrador que la revise.';
 
 type AccionExtra = { texto: string; icono: keyof typeof Ionicons.glyphMap; onPress: () => void };
@@ -63,12 +67,8 @@ export default function PantallaPin({
     return sedesPedidas.current;
   };
 
-  const aparicion = useRef(new Animated.Value(reducirMovimiento ? 1 : 0)).current;
   useEffect(() => {
     pedirSedes().catch(() => {});
-    if (!reducirMovimiento) {
-      Animated.spring(aparicion, { toValue: 1, damping: 18, stiffness: 140, mass: 0.9, useNativeDriver: true }).start();
-    }
   }, []);
 
   // Si la pantalla se cierra durante el saludo, no se abre Inicio despues.
@@ -115,7 +115,7 @@ export default function PantallaPin({
       vibrar.exito();
       Keyboard.dismiss();
       setBienvenida({ empleado, sede });
-      temporizador.current = setTimeout(() => onLogin(empleado, sede), reducirMovimiento ? 500 : BIENVENIDA_MS);
+      temporizador.current = setTimeout(() => onLogin(empleado, sede), BIENVENIDA_MS);
     } catch (err) {
       fallar(mensajeError(err, 'login'));
     } finally {
@@ -145,7 +145,7 @@ export default function PantallaPin({
         >
           {encabezado}
 
-          <Animated.View style={[styles.cuerpo, estiloEntrada(aparicion)]}>
+          <View style={styles.cuerpo}>
             <View style={styles.cabecera}>
               <Text style={styles.titulo} accessibilityRole="header">
                 Ingresa tu PIN
@@ -160,13 +160,11 @@ export default function PantallaPin({
                 {Array.from({ length: PIN_MAX }, (_, i) => (
                   <Ranura
                     key={i}
-                    indice={i}
                     llena={i < pin.length || bienvenida !== null}
                     activa={!bloqueado && i === pin.length}
                     opcional={i >= PIN_MIN}
                     conError={error !== null}
                     exito={bienvenida !== null}
-                    reducirMovimiento={reducirMovimiento}
                   />
                 ))}
               </View>
@@ -188,7 +186,7 @@ export default function PantallaPin({
             </Animated.View>
 
             {bienvenida ? (
-              <Saludo bienvenida={bienvenida} reducirMovimiento={reducirMovimiento} />
+              <Saludo bienvenida={bienvenida} />
             ) : (
               <>
                 <View style={styles.zonaMensaje}>
@@ -219,7 +217,7 @@ export default function PantallaPin({
                 />
               </>
             )}
-          </Animated.View>
+          </View>
 
           {accionExtra && !bienvenida ? (
             <Pressable
@@ -238,99 +236,42 @@ export default function PantallaPin({
 }
 
 // ---------------------------------------------------------------------------
-// Un recuadro del PIN. Al llenarse da un saltito; el que sigue brilla en
-// dorado (late suave) para mostrar donde va el proximo digito; al entrar, los
-// seis pasan a verde uno tras otro.
+// Un recuadro del PIN, sin animaciones: el que sigue lleva borde dorado,
+// los llenos un punto dorado y, al entrar, todos pasan a verde.
 function Ranura({
-  indice,
   llena,
   activa,
   opcional,
   conError,
   exito,
-  reducirMovimiento,
 }: {
-  indice: number;
   llena: boolean;
   activa: boolean;
   opcional: boolean;
   conError: boolean;
   exito: boolean;
-  reducirMovimiento: boolean;
 }) {
-  const escala = useRef(new Animated.Value(1)).current;
-  const latido = useRef(new Animated.Value(0)).current;
-  const verde = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (!llena || reducirMovimiento || exito) return;
-    escala.setValue(0.86);
-    Animated.spring(escala, { toValue: 1, damping: 9, stiffness: 320, mass: 0.6, useNativeDriver: true }).start();
-  }, [llena]);
-
-  useEffect(() => {
-    if (!activa || reducirMovimiento) {
-      latido.setValue(activa ? 1 : 0);
-      return;
-    }
-    const bucle = Animated.loop(
-      Animated.sequence([
-        Animated.timing(latido, { toValue: 1, duration: 700, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-        Animated.timing(latido, { toValue: 0.35, duration: 700, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-      ])
-    );
-    bucle.start();
-    return () => bucle.stop();
-  }, [activa, reducirMovimiento]);
-
-  useEffect(() => {
-    if (!exito) return;
-    if (reducirMovimiento) {
-      verde.setValue(1);
-      return;
-    }
-    Animated.sequence([
-      Animated.delay(indice * 55),
-      Animated.parallel([
-        Animated.timing(verde, { toValue: 1, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-        Animated.sequence([
-          Animated.timing(escala, { toValue: 1.1, duration: 110, useNativeDriver: true }),
-          Animated.spring(escala, { toValue: 1, damping: 10, stiffness: 260, useNativeDriver: true }),
-        ]),
-      ]),
-    ]).start();
-  }, [exito]);
-
   return (
-    <Animated.View
+    <View
       style={[
         styles.ranura,
         opcional && !llena && styles.ranuraOpcional,
         llena && styles.ranuraLlena,
+        activa && styles.ranuraActiva,
         conError && styles.ranuraError,
-        { transform: [{ scale: escala }] },
+        exito && styles.ranuraExito,
       ]}
     >
-      {/* Borde dorado del recuadro que sigue (late con opacidad). */}
-      <Animated.View pointerEvents="none" style={[styles.bordeActivo, { opacity: latido }]} />
-      {/* Fondo verde de la entrada: se funde encima con opacidad. */}
-      <Animated.View pointerEvents="none" style={[styles.fondoExito, { opacity: verde }]} />
       {llena ? <View style={[styles.punto, exito && styles.puntoExito, conError && styles.puntoError]} /> : null}
-    </Animated.View>
+    </View>
   );
 }
 
 // Saludo al entrar: confirma que seccion entro y en que sede.
-function Saludo({ bienvenida, reducirMovimiento }: { bienvenida: Bienvenida; reducirMovimiento: boolean }) {
-  const aparece = useRef(new Animated.Value(reducirMovimiento ? 1 : 0)).current;
-  useEffect(() => {
-    if (reducirMovimiento) return;
-    Animated.spring(aparece, { toValue: 1, damping: 16, stiffness: 180, delay: 200, useNativeDriver: true }).start();
-  }, []);
-
+function Saludo({ bienvenida }: { bienvenida: Bienvenida }) {
   return (
-    <Animated.View
-      style={[styles.saludo, estiloEntrada(aparece)]}
+    <View
+      style={styles.saludo}
       accessibilityLiveRegion="polite"
       accessibilityLabel={`Hola, ${bienvenida.empleado.nombre}. Sede ${bienvenida.sede.nombre}`}
     >
@@ -348,7 +289,7 @@ function Saludo({ bienvenida, reducirMovimiento }: { bienvenida: Bienvenida; red
           </Text>
         </View>
       </View>
-    </Animated.View>
+    </View>
   );
 }
 
@@ -382,17 +323,8 @@ const styles = StyleSheet.create({
   ranuraOpcional: { borderColor: 'rgba(255,255,255,0.11)', backgroundColor: 'rgba(8,22,51,0.3)' },
   ranuraLlena: { borderColor: 'rgba(245,197,66,0.55)', backgroundColor: 'rgba(245,197,66,0.08)' },
   ranuraError: { borderColor: 'rgba(248,113,113,0.75)', backgroundColor: 'rgba(248,113,113,0.08)' },
-  bordeActivo: {
-    position: 'absolute',
-    top: -1.5,
-    right: -1.5,
-    bottom: -1.5,
-    left: -1.5,
-    borderRadius: 18,
-    borderWidth: 2.5,
-    borderColor: MARCA.oro,
-  },
-  fondoExito: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: MARCA.verde },
+  ranuraActiva: { borderWidth: 2.5, borderColor: MARCA.oro },
+  ranuraExito: { borderColor: MARCA.verde, backgroundColor: MARCA.verde },
   punto: { width: 15, height: 15, borderRadius: 7.5, backgroundColor: MARCA.oro },
   puntoExito: { backgroundColor: '#fff' },
   puntoError: { backgroundColor: '#fca5a5' },

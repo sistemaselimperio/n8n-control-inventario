@@ -466,9 +466,11 @@ export interface PendienteSyscafe {
 
 /** Lista las facturas de SysCafe pendientes; `q` filtra por numero ("1665")
  * o por tipo + numero ("FEI 1665"). */
-export async function listarPendientesSyscafe(q?: string): Promise<PendienteSyscafe[]> {
+export async function listarPendientesSyscafe(q?: string, limite?: number): Promise<PendienteSyscafe[]> {
   const params = new URLSearchParams();
   if (q && q.trim()) params.set('q', q.trim());
+  // El backend devuelve 50 por defecto y 100 como maximo.
+  if (limite) params.set('limite', String(limite));
   const res = await fetchConTimeout(`${API_BASE_URL}/entregas/pendientes-syscafe?${params}`);
   return parsearRespuesta<PendienteSyscafe[]>(res);
 }

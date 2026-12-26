@@ -1,15 +1,13 @@
 // Tab de Inicio -- lo primero que se ve despues del login (ver
-// PantallaEntrada.tsx). Con los colores del logo de la empresa (MARCA en
-// vidrio.tsx), pero con un diseño propio, distinto del login:
-//   - Encabezado en degradado cielo -> azul con esquinas redondeadas: saludo
-//     y fecha, conexion con el backend, la seccion en sesion (titulo), su
-//     sede y el boton Salir.
-//     Fondo con lineas diagonales quietas (ver FondoEncabezado) -- antes se
-//     desplazaban y tenian un destello de luz; se quito la animacion.
-//   - Debajo, sobre azul noche: la accion principal "Registrar despacho"
-//     (losa dorada montada sobre el borde del encabezado, lleva a la camara)
-//     y Remisiones, cada una con lo registrado hoy; consejo del dia, soporte
-//     y version instalada.
+// PantallaEntrada.tsx). Pantalla informativa para la seccion en sesion:
+//   - barra con saludo, fecha y conexion con el backend;
+//   - ficha en degradado (colores del logo, MARCA en vidrio.tsx) con la
+//     seccion, su sede, Salir y las cifras: despachos y remisiones de hoy y
+//     facturas de SysCafe por despachar;
+//   - boton "Registrar despacho" (va directo a la camara);
+//   - lista de las facturas por despachar mas antiguas (toca -> Buscar);
+//   - consejo del dia, soporte y version instalada.
+// Sin animaciones: los celulares de bodega son de gama baja.
 //
 // Algunas piezas (Presionable, useEntrada, saludo, SOPORTE...) las reusan
 // PantallaEntrada.tsx y PantallaLogin.tsx.
@@ -18,13 +16,11 @@ import {
   AccessibilityInfo,
   Alert,
   Animated,
-  Easing,
   Linking,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
   type PressableProps,
   type StyleProp,
@@ -36,7 +32,8 @@ import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/n
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Updates from 'expo-updates';
 
-import { API_BASE_URL, fetchResumenHoy } from './api';
+import { API_BASE_URL, fetchResumenHoy, listarPendientesSyscafe, type PendienteSyscafe } from './api';
+import { TIPOS_REMISION } from './SelectorTipoNumero';
 import { lugarSesion, tieneAcceso, useSesion } from './SesionContext';
 import {
   FUENTE_BODY,
@@ -170,60 +167,11 @@ function usePreferenciaAccesibilidad(
 export const useReducirMovimiento = () =>
   usePreferenciaAccesibilidad(AccessibilityInfo.isReduceMotionEnabled, 'reduceMotionChanged');
 
-const SEPARACION_LINEAS = 28;
-
-// Fondo del encabezado: lineas diagonales finas, como surcos de un campo.
-// Son quietas -- la animacion que tenian (desplazamiento + destello) se quito
-// para no dibujar en bucle mientras Inicio esta abierto.
-function FondoEncabezado() {
-  const { width } = useWindowDimensions();
-  const cantidadLineas = Math.ceil((width * 2.4) / SEPARACION_LINEAS);
-
-  return (
-    <View style={estilos.animacionEncabezado} pointerEvents="none">
-      <View style={[estilos.lineas, { width: width * 2.4, left: -width * 0.7, transform: [{ rotate: '-28deg' }] }]}>
-        {Array.from({ length: cantidadLineas }, (_, i) => (
-          <View key={i} style={estilos.linea} />
-        ))}
-      </View>
-    </View>
-  );
-}
-
-// Valor que sube de 0 a 1 y vuelve a empezar -- para los latidos (anillo que
-// se expande y se desvanece).
-function useLatido(duracion: number, activo: boolean): Animated.Value {
-  const valor = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (!activo) {
-      valor.setValue(0);
-      return;
-    }
-    const bucle = Animated.loop(
-      Animated.timing(valor, { toValue: 1, duration: duracion, easing: Easing.out(Easing.quad), useNativeDriver: true })
-    );
-    bucle.start();
-    return () => bucle.stop();
-  }, [activo, duracion, valor]);
-  return valor;
-}
-
-// Entrada escalonada de las secciones: cada una aparece subiendo un poco y
-// con fundido, una detras de otra. Con "reducir movimiento" quedan visibles
-// de una.
-export function useEntrada(cantidad: number, reducirMovimiento: boolean): Animated.Value[] {
-  const valores = useRef(Array.from({ length: cantidad }, () => new Animated.Value(0))).current;
-  useEffect(() => {
-    if (reducirMovimiento) {
-      valores.forEach((v) => v.setValue(1));
-      return;
-    }
-    Animated.stagger(
-      90,
-      valores.map((v) => Animated.spring(v, { toValue: 1, damping: 16, stiffness: 120, mass: 0.9, useNativeDriver: true }))
-    ).start();
-  }, [reducirMovimiento, valores]);
-  return valores;
+// Valores de entrada de las secciones. Ya no se animan (los celulares de
+// bodega son de gama baja): arrancan en 1, visibles de una. Se mantiene la
+// firma para quien lo usa (PantallaEntrada, PantallaLogin).
+export function useEntrada(cantidad: number, _reducirMovimiento?: boolean): Animated.Value[] {
+  return useRef(Array.from({ length: cantidad }, () => new Animated.Value(1))).current;
 }
 
 export const estiloEntrada = (v: Animated.Value) => ({
@@ -231,8 +179,7 @@ export const estiloEntrada = (v: Animated.Value) => ({
   transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }],
 });
 
-// Tarjeta tocable que se "hunde" un poco al presionar (resorte), en vez de
-// solo bajar la opacidad.
+// Tarjeta tocable (la usan tambien otras pantallas).
 export function Presionable({
   estilo,
   estiloContenedor,
@@ -245,62 +192,35 @@ export function Presionable({
   estiloContenedor?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
-  const escala = useRef(new Animated.Value(1)).current;
-  const animar = (a: number) => Animated.spring(escala, { toValue: a, speed: 40, bounciness: 6, useNativeDriver: true }).start();
+  // Sin resorte (gama baja): al presionar solo baja un poco la opacidad.
   return (
-    <Pressable {...props} style={estiloContenedor} onPressIn={() => animar(0.97)} onPressOut={() => animar(1)}>
-      <Animated.View style={[estilo, { transform: [{ scale: escala }] }]}>{children}</Animated.View>
+    <Pressable {...props} style={estiloContenedor}>
+      {({ pressed }) => <View style={[estilo, pressed && { opacity: 0.75 }]}>{children}</View>}
     </Pressable>
   );
 }
 
-// Pastilla de estado de conexion (tocar re-verifica). Conectado: el punto
-// verde late; verificando: el icono gira.
-function PastillaConexion({
-  conexion,
-  onReintentar,
-  animar,
-}: {
-  conexion: EstadoConexion;
-  onReintentar: () => void;
-  animar: boolean;
-}) {
+// Pastilla de estado de conexion (tocar re-verifica). Sin animaciones: punto
+// de color fijo, o un icono de sincronizar mientras verifica.
+function PastillaConexion({ conexion, onReintentar }: { conexion: EstadoConexion; onReintentar: () => void }) {
   const info = INFO_CONEXION[conexion];
-  const latido = useLatido(1800, animar && conexion === 'conectado');
-  const giro = useLatido(1000, animar && conexion === 'verificando');
   return (
-    <Presionable
+    <Pressable
       onPress={onReintentar}
       hitSlop={10}
       accessibilityRole="button"
       accessibilityLabel={info.texto}
       accessibilityHint="Toca para volver a verificar la conexión"
       accessibilityLiveRegion="polite"
-      estilo={[estilos.pastilla, { borderColor: info.borde }]}
+      style={({ pressed }) => [estilos.pastilla, { borderColor: info.borde }, pressed && estilos.presionado]}
     >
       {conexion === 'verificando' ? (
-        <Animated.View
-          style={{ transform: [{ rotate: giro.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }}
-        >
-          <Ionicons name="sync-outline" size={13} color={info.color} />
-        </Animated.View>
+        <Ionicons name="sync-outline" size={13} color={info.color} />
       ) : (
-        <View style={estilos.puntoZona}>
-          <Animated.View
-            style={[
-              estilos.punto,
-              {
-                backgroundColor: info.color,
-                opacity: latido.interpolate({ inputRange: [0, 1], outputRange: [0.6, 0] }),
-                transform: [{ scale: latido.interpolate({ inputRange: [0, 1], outputRange: [1, 2.6] }) }],
-              },
-            ]}
-          />
-          <View style={[estilos.punto, { backgroundColor: info.color }]} />
-        </View>
+        <View style={[estilos.punto, { backgroundColor: info.color }]} />
       )}
       <Text style={[estilos.pastillaTexto, { color: info.color }]}>{info.corto}</Text>
-    </Presionable>
+    </Pressable>
   );
 }
 
@@ -310,32 +230,16 @@ const INFO_CONEXION: Record<EstadoConexion, { texto: string; corto: string; colo
   sin_conexion: { texto: 'Sin conexión al servidor', corto: 'Sin conexión · Reintentar', color: '#f87171', borde: 'rgba(248,113,113,0.45)' },
 };
 
-// Consejo del dia: rota solo cada SEGUNDOS_POR_CONSEJO (entra deslizandose
-// con fundido) y tocar adelanta uno. Se pausa cuando Inicio no esta en
-// pantalla (useIsFocused) para no trabajar de fondo. Con "reducir movimiento"
-// cambia sin deslizar, y con lector de pantalla no avanza solo (el texto
-// cambiaria mientras se esta leyendo): se adelanta tocando.
-function CarruselConsejos({ reducirMovimiento }: { reducirMovimiento: boolean }) {
+// Consejo del dia: cambia solo cada SEGUNDOS_POR_CONSEJO (sin animacion, los
+// celulares son de gama baja) y tocar adelanta uno. Se pausa cuando Inicio no
+// esta en pantalla; con lector de pantalla no avanza solo (el texto cambiaria
+// mientras se esta leyendo): se adelanta tocando.
+function ConsejoDelDia() {
   const enPantalla = useIsFocused();
   const lectorPantalla = usePreferenciaAccesibilidad(AccessibilityInfo.isScreenReaderEnabled, 'screenReaderChanged');
   const [indice, setIndice] = useState(() => indiceDelDia(new Date()));
-  // -1 = entrando desde la derecha, 0 = visible, 1 = saliendo a la izquierda.
-  const transicion = useRef(new Animated.Value(0)).current;
+  const avanzar = useCallback(() => setIndice((i) => (i + 1) % CONSEJOS.length), []);
 
-  const avanzar = useCallback(() => {
-    if (reducirMovimiento) {
-      setIndice((i) => (i + 1) % CONSEJOS.length);
-      return;
-    }
-    Animated.timing(transicion, { toValue: 1, duration: 200, easing: Easing.in(Easing.quad), useNativeDriver: true }).start(() => {
-      setIndice((i) => (i + 1) % CONSEJOS.length);
-      transicion.setValue(-1);
-      Animated.spring(transicion, { toValue: 0, damping: 18, stiffness: 160, useNativeDriver: true }).start();
-    });
-  }, [transicion, reducirMovimiento]);
-
-  // El reloj arranca de cero en cada consejo (tambien al tocar), asi uno
-  // recien adelantado a mano se ve los segundos completos.
   useEffect(() => {
     if (!enPantalla || lectorPantalla) return;
     const id = setTimeout(avanzar, SEGUNDOS_POR_CONSEJO * 1000);
@@ -344,115 +248,95 @@ function CarruselConsejos({ reducirMovimiento }: { reducirMovimiento: boolean })
 
   const consejo = CONSEJOS[indice];
   const area = AREAS_CONSEJO[consejo.area];
-  const estiloTransicion = {
-    opacity: transicion.interpolate({ inputRange: [-1, 0, 1], outputRange: [0, 1, 0] }),
-    transform: [{ translateX: transicion.interpolate({ inputRange: [-1, 0, 1], outputRange: [18, 0, -18] }) }],
-  };
-
   return (
-    <Presionable
+    <Pressable
       onPress={avanzar}
       accessibilityRole="button"
-      accessibilityLabel={`Consejo ${indice + 1} de ${CONSEJOS.length}, ${area.texto}: ${consejo.texto}`}
+      accessibilityLabel={`Consejo ${indice + 1} de ${CONSEJOS.length}: ${consejo.texto}`}
       accessibilityHint="Toca para ver el siguiente consejo"
-      estilo={[estilos.tarjeta, estilos.consejo]}
+      style={({ pressed }) => [estilos.tarjeta, estilos.consejo, pressed && estilos.presionado]}
     >
-      <Animated.View style={[estilos.consejoFila, estiloTransicion]}>
-        <View style={[estilos.consejoIcono, { backgroundColor: `${area.color}1f` }]}>
-          <Ionicons name={consejo.icono} size={20} color={area.color} />
-        </View>
-        <Text style={estilos.consejoTexto}>{consejo.texto}</Text>
-      </Animated.View>
-      <View style={estilos.consejoPie} importantForAccessibility="no-hide-descendants">
-        <Text style={estilos.consejoPieTexto}>Toca para ver otro consejo</Text>
-        <Text style={estilos.consejoPieTexto}>
-          {indice + 1} de {CONSEJOS.length}
-        </Text>
+      <View style={[estilos.consejoIcono, { backgroundColor: `${area.color}1f` }]}>
+        <Ionicons name={consejo.icono} size={18} color={area.color} />
       </View>
-    </Presionable>
+      <Text style={estilos.consejoTexto}>{consejo.texto}</Text>
+    </Pressable>
   );
 }
 
-// Lo registrado hoy por la seccion en su sede. Se recarga cada vez que se
-// vuelve a Inicio; si falla la red queda en null y las acciones no muestran
-// cifra.
-function useResumenHoy(): { despachos: number; remisiones: number } | null {
+type Resumen = { despachos: number; remisiones: number };
+
+// Lo registrado hoy por la seccion en su sede y las facturas de SysCafe por
+// despachar. Se recarga cada vez que se vuelve a Inicio; lo que falle queda
+// en null (se muestra "--") sin tapar lo demas.
+function useDatosInicio() {
   const { sesion } = useSesion();
-  const [resumen, setResumen] = useState<{ despachos: number; remisiones: number } | null>(null);
-  useFocusEffect(
-    useCallback(() => {
-      if (sesion.tipo !== 'bodega') return;
-      let vigente = true;
+  const [resumen, setResumen] = useState<Resumen | null>(null);
+  const [pendientes, setPendientes] = useState<PendienteSyscafe[] | null>(null);
+  const [actualizado, setActualizado] = useState<Date | null>(null);
+
+  const cargar = useCallback(() => {
+    let vigente = true;
+    if (sesion.tipo === 'bodega') {
       fetchResumenHoy(sesion.empleado.id, sesion.sede.id)
         .then((r) => vigente && setResumen(r))
         .catch(() => vigente && setResumen(null));
-      return () => {
-        vigente = false;
-      };
-    }, [sesion])
-  );
-  return resumen;
+    }
+    listarPendientesSyscafe(undefined, LIMITE_PENDIENTES)
+      .then((lista) => {
+        if (!vigente) return;
+        // Las remisiones se despachan en su propia pestana; aqui solo facturas.
+        setPendientes(lista.filter((p) => !TIPOS_REMISION.includes(p.tipo)));
+        setActualizado(new Date());
+      })
+      .catch(() => vigente && setPendientes(null));
+    return () => {
+      vigente = false;
+    };
+  }, [sesion]);
+
+  useFocusEffect(cargar);
+  return { resumen, pendientes, actualizado, recargar: cargar };
 }
 
-const textoHoy = (n: number) => (n === 1 ? '1 hoy' : `${n} hoy`);
+// "hace 5 min", "hace 2 h", "ayer", "hace 3 días".
+function haceCuanto(iso: string, ahora: Date): string {
+  const min = Math.max(0, Math.round((ahora.getTime() - new Date(iso).getTime()) / 60000));
+  if (min < 1) return 'ahora';
+  if (min < 60) return `hace ${min} min`;
+  const horas = Math.round(min / 60);
+  if (horas < 24) return `hace ${horas} h`;
+  const dias = Math.round(horas / 24);
+  return dias === 1 ? 'ayer' : `hace ${dias} días`;
+}
 
-// Accion principal: losa dorada que lleva directo a la camara de Despachos.
-// El disco de la camara tiene un anillo que late suave mientras hay conexion.
-function AccionPrincipal({
-  cantidadHoy,
-  latir,
-  onPress,
-}: {
-  cantidadHoy: number | null;
-  latir: boolean;
-  onPress: () => void;
-}) {
-  const latido = useLatido(2200, latir);
+const MAX_PENDIENTES_INICIO = 4;
+// Tope del backend: con esta cantidad la cifra se muestra como "100+".
+const LIMITE_PENDIENTES = 100;
+const cuentaPendientes = (n: number) => (n >= LIMITE_PENDIENTES ? `${LIMITE_PENDIENTES}+` : String(n));
+const unidades = (n: number) => `${n.toLocaleString('es-CO')} und`;
+
+// Una cifra del dia: numero grande, etiqueta debajo.
+function Cifra({ numero, etiqueta, icono, destacada }: { numero: number | string | null; etiqueta: string; icono: keyof typeof Ionicons.glyphMap; destacada?: boolean }) {
   return (
-    <Presionable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Registrar despacho. Toma la foto de la guía o factura${cantidadHoy !== null ? `. ${textoHoy(cantidadHoy)}` : ''}`}
-      estilo={estilos.accionPrincipal}
-    >
-      <LinearGradient colors={DEGRADADO_ACENTO} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-      <View style={estilos.discoCamara}>
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            estilos.anilloCamara,
-            {
-              opacity: latido.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }),
-              transform: [{ scale: latido.interpolate({ inputRange: [0, 1], outputRange: [1, 1.55] }) }],
-            },
-          ]}
-        />
-        <Ionicons name="camera" size={28} color={MARCA.oro} />
-      </View>
-      <View style={estilos.accionPrincipalTextos}>
-        <Text style={estilos.accionPrincipalTitulo}>Registrar despacho</Text>
-        <Text style={estilos.accionPrincipalTexto}>Toma la foto de la guía o factura</Text>
-      </View>
-      <View style={estilos.accionPrincipalLado}>
-        {cantidadHoy !== null ? <Text style={estilos.cuentaOscura}>{textoHoy(cantidadHoy)}</Text> : null}
-        <Ionicons name="arrow-forward" size={22} color={MARCA.tinta} />
-      </View>
-    </Presionable>
+    <View style={[estilos.cifra, destacada && estilos.cifraDestacada]} accessible accessibilityLabel={`${etiqueta}: ${numero ?? 'sin dato'}`}>
+      <Ionicons name={icono} size={16} color={destacada ? MARCA.tinta : MARCA.oro} />
+      <Text style={[estilos.cifraNumero, destacada && estilos.textoTinta]}>{numero ?? '–'}</Text>
+      <Text style={[estilos.cifraEtiqueta, destacada && estilos.cifraEtiquetaTinta]} numberOfLines={2}>
+        {etiqueta}
+      </Text>
+    </View>
   );
 }
 
 export default function PantallaInicio() {
   const insets = useSafeAreaInsets();
   const navegacion = useNavigation<any>();
-  const enPantalla = useIsFocused();
-  const reducirMovimiento = useReducirMovimiento();
-  const animar = enPantalla && !reducirMovimiento;
   const [ahora, setAhora] = useState(() => new Date());
   const [conexion, setConexion] = useState<EstadoConexion>('verificando');
-  const entrada = useEntrada(4, reducirMovimiento);
   const { sesion, cerrarSesion } = useSesion();
   const lugar = lugarSesion(sesion);
-  const resumen = useResumenHoy();
+  const { resumen, pendientes, actualizado } = useDatosInicio();
   const conRemisiones = tieneAcceso(sesion, 'Remisiones');
 
   // El celular lo comparte la seccion: al terminar se cierra la sesion para
@@ -466,8 +350,7 @@ export default function PantallaInicio() {
     ]);
   };
 
-  // Se refresca cada minuto -- para que el saludo y la fecha cambien solos si
-  // la app queda abierta al pasar el mediodia o la medianoche.
+  // Se refresca cada minuto: saludo, fecha y los "hace X min".
   useEffect(() => {
     const id = setInterval(() => setAhora(new Date()), 60000);
     return () => clearInterval(id);
@@ -487,8 +370,6 @@ export default function PantallaInicio() {
     }
   }, []);
 
-  // Cada vez que se vuelve a Inicio se re-chequea (ej. el celular recupero
-  // senal mientras estaba en otra tab).
   useFocusEffect(
     useCallback(() => {
       verificarConexion();
@@ -497,10 +378,19 @@ export default function PantallaInicio() {
 
   const { texto: textoSaludo, icono: iconoSaludo } = saludo(ahora.getHours());
   const fecha = `${DIAS[ahora.getDay()]} ${ahora.getDate()} de ${MESES[ahora.getMonth()]}`;
+  const unidadesPendientes = pendientes?.reduce((suma, p) => suma + p.total_pendiente, 0) ?? null;
+  // Las mas antiguas primero: son las que llevan mas tiempo esperando.
+  const pendientesVisibles = pendientes
+    ? [...pendientes].sort((a, b) => a.capturado_at.localeCompare(b.capturado_at)).slice(0, MAX_PENDIENTES_INICIO)
+    : [];
 
-  const ir = (area: 'Despachos' | 'Remisiones') => {
+  const irCaptura = () => {
     vibrar.seleccion();
-    navegacion.navigate(area);
+    navegacion.navigate('Despachos', { screen: 'Captura' });
+  };
+  const irPendientes = () => {
+    vibrar.seleccion();
+    navegacion.navigate('Despachos', { screen: 'Buscar' });
   };
 
   const abrirWhatsapp = () =>
@@ -511,127 +401,160 @@ export default function PantallaInicio() {
 
   return (
     <View style={estilos.contenedor}>
-      <ScrollView contentContainerStyle={estilos.scroll} showsVerticalScrollIndicator={false} bounces={false}>
-        {/* Encabezado en degradado con los colores del logo. */}
-        <Animated.View style={estiloEntrada(entrada[0])}>
-          <LinearGradient
-            colors={[MARCA.cielo, MARCA.azul]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={[estilos.encabezado, { paddingTop: insets.top + 14 }]}
-          >
-            <FondoEncabezado />
-
-            <View style={estilos.barraSuperior}>
-              <View style={estilos.filaSaludo} accessibilityLabel={`${textoSaludo}. ${fecha}`}>
-                <Ionicons name={iconoSaludo} size={18} color={MARCA.oro} />
-                <Text style={estilos.saludo} numberOfLines={1}>
-                  {textoSaludo} · <Text style={estilos.fecha}>{fecha}</Text>
-                </Text>
-              </View>
-              <PastillaConexion conexion={conexion} onReintentar={verificarConexion} animar={animar} />
-            </View>
-
-            {/* Quien esta en sesion (la seccion), en que sede, y como salir. */}
-            <View style={estilos.filaSesion}>
-              <View style={estilos.columnaSesion}>
-                <Text style={estilos.nombreSesion} numberOfLines={2} accessibilityRole="header">
-                  {sesion.empleado.nombre}
-                </Text>
-                <View style={estilos.chipLugar}>
-                  <Ionicons name={lugar.icono} size={14} color={MARCA.oro} />
-                  <Text style={estilos.chipLugarTexto} numberOfLines={1}>
-                    {lugar.texto}
-                  </Text>
-                </View>
-              </View>
-              <Presionable
-                onPress={confirmarCierre}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel={`Cerrar la sesión de ${sesion.empleado.nombre}`}
-                estilo={estilos.botonSalir}
-              >
-                <Ionicons name="log-out-outline" size={18} color="#fecaca" />
-                <Text style={estilos.botonSalirTexto}>Salir</Text>
-              </Presionable>
-            </View>
-          </LinearGradient>
-        </Animated.View>
-
-        <View style={estilos.cuerpo}>
-          {/* Acciones: la principal monta sobre el borde del encabezado. */}
-          <Animated.View style={[estilos.acciones, estiloEntrada(entrada[1])]}>
-            <AccionPrincipal
-              cantidadHoy={resumen?.despachos ?? null}
-              latir={animar && conexion === 'conectado'}
-              onPress={() => ir('Despachos')}
-            />
-            {conRemisiones ? (
-              <Presionable
-                onPress={() => ir('Remisiones')}
-                accessibilityRole="button"
-                accessibilityLabel={`Remisiones. RM2, RM3 y RSF${resumen ? `. ${textoHoy(resumen.remisiones)}` : ''}`}
-                estilo={[estilos.tarjeta, estilos.accionSecundaria]}
-              >
-                <View style={estilos.iconoSecundario}>
-                  <Ionicons name="document-text" size={22} color={MARCA.oro} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={estilos.accionSecundariaTitulo}>Remisiones</Text>
-                  <Text style={estilos.accionSecundariaTexto}>RM2, RM3 y RSF</Text>
-                </View>
-                {resumen ? <Text style={estilos.cuentaClara}>{textoHoy(resumen.remisiones)}</Text> : null}
-                <Ionicons name="chevron-forward" size={20} color={NEUTRAL_400} />
-              </Presionable>
-            ) : null}
-
-            {conexion === 'sin_conexion' ? (
-              // Aviso visible solo cuando hace falta: sin servidor no se puede
-              // enviar nada, mejor saberlo antes de tomar la foto.
-              <Presionable
-                onPress={verificarConexion}
-                accessibilityRole="button"
-                accessibilityLabel="No hay conexión con el servidor. Espera a tener señal antes de enviar."
-                accessibilityHint="Toca para volver a verificar la conexión"
-                estilo={estilos.avisoSinConexion}
-              >
-                <Ionicons name="cloud-offline-outline" size={20} color="#f87171" />
-                <Text style={estilos.avisoSinConexionTexto}>
-                  No hay conexión con el servidor. Espera a tener señal antes de enviar.
-                </Text>
-                <Ionicons name="refresh" size={18} color="#f87171" />
-              </Presionable>
-            ) : null}
-          </Animated.View>
-
-          <Animated.View style={estiloEntrada(entrada[2])}>
-            <CarruselConsejos reducirMovimiento={reducirMovimiento} />
-          </Animated.View>
-
-          <Animated.View style={[estilos.seccion, estiloEntrada(entrada[3])]}>
-            {/* Soporte en una sola fila, con el boton de WhatsApp a la derecha. */}
-            <Presionable
-              onPress={abrirWhatsapp}
-              accessibilityRole="button"
-              accessibilityLabel="¿Algo no funciona? Escríbele a soporte por WhatsApp"
-              estilo={[estilos.tarjeta, estilos.soporte]}
-            >
-              <View style={estilos.soporteIcono}>
-                <Ionicons name="headset-outline" size={20} color={MARCA.oro} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={estilos.soporteTitulo}>¿Algo no funciona?</Text>
-                <Text style={estilos.soporteTexto}>Escríbele a soporte por WhatsApp</Text>
-              </View>
-              <View style={estilos.botonWhatsapp}>
-                <Ionicons name="logo-whatsapp" size={22} color="#ffffff" />
-              </View>
-            </Presionable>
-
-            <Text style={estilos.version}>{textoActualizacion()}</Text>
-          </Animated.View>
+      {/* Franja fija bajo la barra de estado: lo que se desplaza no queda
+          debajo de la hora y los iconos. */}
+      <View style={[estilos.franjaEstado, { height: insets.top }]} />
+      <ScrollView contentContainerStyle={[estilos.scroll, { paddingTop: insets.top + 10 }]} showsVerticalScrollIndicator={false}>
+        {/* Barra de estado de la app: fecha y conexion. */}
+        <View style={estilos.barraSuperior}>
+          <View style={estilos.filaSaludo} accessibilityLabel={`${textoSaludo}. ${fecha}`}>
+            <Ionicons name={iconoSaludo} size={17} color={MARCA.oro} />
+            <Text style={estilos.saludo} numberOfLines={1}>
+              {textoSaludo} · <Text style={estilos.fecha}>{fecha}</Text>
+            </Text>
+          </View>
+          <PastillaConexion conexion={conexion} onReintentar={verificarConexion} />
         </View>
+
+        {/* Ficha de la sesion: seccion, sede y salir. */}
+        <LinearGradient colors={[MARCA.cielo, MARCA.azul]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={estilos.ficha}>
+          <View style={estilos.fichaFila}>
+            <View style={{ flex: 1, gap: 8 }}>
+              <Text style={estilos.nombreSesion} numberOfLines={2} accessibilityRole="header">
+                {sesion.empleado.nombre}
+              </Text>
+              <View style={estilos.chipLugar}>
+                <Ionicons name={lugar.icono} size={14} color={MARCA.oro} />
+                <Text style={estilos.chipLugarTexto} numberOfLines={1}>
+                  {lugar.texto}
+                </Text>
+              </View>
+            </View>
+            <Pressable
+              onPress={confirmarCierre}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={`Cerrar la sesión de ${sesion.empleado.nombre}`}
+              style={({ pressed }) => [estilos.botonSalir, pressed && estilos.presionado]}
+            >
+              <Ionicons name="log-out-outline" size={18} color="#fecaca" />
+              <Text style={estilos.botonSalirTexto}>Salir</Text>
+            </Pressable>
+          </View>
+
+          {/* Cifras: lo hecho hoy y lo que falta. */}
+          <View style={estilos.cifras}>
+            <Cifra numero={resumen?.despachos ?? null} etiqueta="Despachos hoy" icono="cube-outline" />
+            {conRemisiones ? <Cifra numero={resumen?.remisiones ?? null} etiqueta="Remisiones hoy" icono="document-text-outline" /> : null}
+            <Cifra numero={pendientes ? cuentaPendientes(pendientes.length) : null} etiqueta="Facturas por despachar" icono="time-outline" destacada />
+          </View>
+        </LinearGradient>
+
+        {conexion === 'sin_conexion' ? (
+          <Pressable
+            onPress={verificarConexion}
+            accessibilityRole="button"
+            accessibilityLabel="No hay conexión con el servidor. Espera a tener señal antes de enviar."
+            accessibilityHint="Toca para volver a verificar la conexión"
+            style={({ pressed }) => [estilos.avisoSinConexion, pressed && estilos.presionado]}
+          >
+            <Ionicons name="cloud-offline-outline" size={20} color="#f87171" />
+            <Text style={estilos.avisoSinConexionTexto}>No hay conexión con el servidor. Espera a tener señal antes de enviar.</Text>
+            <Ionicons name="refresh" size={18} color="#f87171" />
+          </Pressable>
+        ) : null}
+
+        <Pressable
+          onPress={irCaptura}
+          accessibilityRole="button"
+          accessibilityLabel="Registrar despacho. Toma la foto de la guía o factura"
+          style={({ pressed }) => [estilos.botonPrincipal, pressed && estilos.presionado]}
+        >
+          <LinearGradient colors={DEGRADADO_ACENTO} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+          <Ionicons name="camera" size={24} color={MARCA.tinta} />
+          <Text style={estilos.botonPrincipalTexto}>Registrar despacho</Text>
+        </Pressable>
+
+        {/* Facturas de SysCafe que esperan despacho. */}
+        <View style={estilos.seccion}>
+          <View style={estilos.seccionCabecera}>
+            <View style={{ flex: 1 }}>
+              <Text style={estilos.seccionTitulo} accessibilityRole="header">
+                Por despachar
+              </Text>
+              <Text style={estilos.seccionSub}>
+                {pendientes === null
+                  ? 'No se pudo cargar la lista'
+                  : pendientes.length === 0
+                    ? 'Nada pendiente de SysCafé'
+                    : `${cuentaPendientes(pendientes.length)} ${pendientes.length === 1 ? 'factura' : 'facturas'} · ${unidades(unidadesPendientes ?? 0)}${pendientes.length >= LIMITE_PENDIENTES ? '+' : ''} pendientes`}
+                {actualizado ? ` · ${haceCuanto(actualizado.toISOString(), ahora) === 'ahora' ? 'al día' : `revisado ${haceCuanto(actualizado.toISOString(), ahora)}`}` : ''}
+              </Text>
+            </View>
+            {pendientes && pendientes.length > 0 ? (
+              <Pressable onPress={irPendientes} hitSlop={8} accessibilityRole="button" style={({ pressed }) => [estilos.verTodas, pressed && estilos.presionado]}>
+                <Text style={estilos.verTodasTexto}>Ver todas</Text>
+                <Ionicons name="chevron-forward" size={16} color={MARCA.oro} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          {pendientesVisibles.length > 0 ? (
+            <View style={[estilos.tarjeta, estilos.lista]}>
+              {pendientesVisibles.map((p, i) => (
+                <Pressable
+                  key={p.id}
+                  onPress={irPendientes}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${p.tipo} ${p.indicativo_numero}, ${unidades(p.total_pendiente)} pendientes, ${haceCuanto(p.capturado_at, ahora)}`}
+                  style={({ pressed }) => [estilos.filaPendiente, i > 0 && estilos.filaSeparada, pressed && estilos.presionado]}
+                >
+                  <View style={estilos.chipTipo}>
+                    <Text style={estilos.chipTipoTexto}>{p.tipo}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={estilos.pendienteNumero} numberOfLines={1}>
+                      {p.indicativo_numero}
+                    </Text>
+                    <Text style={estilos.pendienteDetalle} numberOfLines={1}>
+                      {p.primer_item ?? 'Sin productos'}
+                      {p.n_items > 1 ? ` y ${p.n_items - 1} más` : ''}
+                    </Text>
+                  </View>
+                  <View style={estilos.pendienteLado}>
+                    <Text style={estilos.pendienteUnidades}>{unidades(p.total_pendiente)}</Text>
+                    <Text style={estilos.pendienteHace}>{haceCuanto(p.capturado_at, ahora)}</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          ) : pendientes !== null ? (
+            <View style={[estilos.tarjeta, estilos.vacio]}>
+              <Ionicons name="checkmark-done-outline" size={22} color="#34d399" />
+              <Text style={estilos.vacioTexto}>Todo al día: no hay facturas de SysCafé esperando despacho.</Text>
+            </View>
+          ) : null}
+        </View>
+
+        <ConsejoDelDia />
+
+        <Pressable
+          onPress={abrirWhatsapp}
+          accessibilityRole="button"
+          accessibilityLabel="¿Algo no funciona? Escríbele a soporte por WhatsApp"
+          style={({ pressed }) => [estilos.tarjeta, estilos.soporte, pressed && estilos.presionado]}
+        >
+          <Ionicons name="logo-whatsapp" size={22} color="#25d366" />
+          <View style={{ flex: 1 }}>
+            <Text style={estilos.soporteTitulo}>¿Algo no funciona?</Text>
+            <Text style={estilos.soporteTexto}>
+              Escríbele a {SOPORTE.nombre} · {SOPORTE.telefonoVisible}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={NEUTRAL_400} />
+        </Pressable>
+
+        <Text style={estilos.version}>{textoActualizacion()}</Text>
       </ScrollView>
     </View>
   );
@@ -639,156 +562,117 @@ export default function PantallaInicio() {
 
 const estilos = StyleSheet.create({
   contenedor: { flex: 1, backgroundColor: MARCA.noche },
-  scroll: { flexGrow: 1, paddingBottom: 24 },
-  cuerpo: { paddingHorizontal: 18, gap: 18 },
-  seccion: { gap: 12 },
+  scroll: { flexGrow: 1, paddingHorizontal: 16, paddingBottom: 24, gap: 14 },
+  presionado: { opacity: 0.75 },
+  franjaEstado: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1, backgroundColor: MARCA.noche },
 
-  // Encabezado: degradado con esquinas de abajo redondeadas. El relleno de
-  // abajo deja lugar a la accion principal, que monta sobre el borde.
-  encabezado: {
-    paddingHorizontal: 20,
-    paddingBottom: 62,
-    gap: 18,
-    borderBottomLeftRadius: 32,
-    borderBottomRightRadius: 32,
-    overflow: 'hidden',
-  },
-  animacionEncabezado: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  // Grupo de lineas: mas grande que la tarjeta para que, girado, la cubra
-  // entera; la tarjeta recorta lo que sobra (overflow hidden).
-  lineas: {
-    position: 'absolute',
-    top: '-60%',
-    height: '220%',
-    flexDirection: 'row',
-    gap: SEPARACION_LINEAS - 1.5,
-  },
-  linea: { width: 1.5, height: '100%', backgroundColor: 'rgba(255,255,255,0.06)' },
-  barraSuperior: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  barraSuperior: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 2 },
   filaSaludo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7 },
-  saludo: { flexShrink: 1, color: TEXTO_PRIMARIO, fontSize: 15, fontFamily: FUENTE_BODY_BOLD },
-  fecha: { color: 'rgba(245,243,239,0.78)', fontFamily: FUENTE_BODY_SEMI },
+  saludo: { flexShrink: 1, color: TEXTO_PRIMARIO, fontSize: 14.5, fontFamily: FUENTE_BODY_BOLD },
+  fecha: { color: 'rgba(245,243,239,0.72)', fontFamily: FUENTE_BODY_SEMI },
   pastilla: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    backgroundColor: VIDRIO_ENCABEZADO,
+    backgroundColor: SUPERFICIE,
   },
   pastillaTexto: { fontSize: 13, fontFamily: FUENTE_BODY_SEMI },
-  puntoZona: { width: 8, height: 8, alignItems: 'center', justifyContent: 'center' },
-  punto: { position: 'absolute', width: 8, height: 8, borderRadius: 4 },
+  punto: { width: 8, height: 8, borderRadius: 4 },
 
-  filaSesion: { flexDirection: 'row', alignItems: 'flex-end', gap: 14 },
-  columnaSesion: { flex: 1, gap: 10 },
-  nombreSesion: { color: TEXTO_PRIMARIO, fontSize: 30, fontFamily: FUENTE_DISPLAY, lineHeight: 36 },
+  ficha: { borderRadius: 24, padding: 16, gap: 16 },
+  fichaFila: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  nombreSesion: { color: TEXTO_PRIMARIO, fontSize: 26, fontFamily: FUENTE_DISPLAY, lineHeight: 31 },
   chipLugar: {
     alignSelf: 'flex-start',
     maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
     borderRadius: 999,
     backgroundColor: VIDRIO_ENCABEZADO,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.14)',
   },
-  chipLugarTexto: { flexShrink: 1, color: TEXTO_PRIMARIO, fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
-  // Rojo suave sobre el azul: se distingue sin gritar.
+  chipLugarTexto: { flexShrink: 1, color: TEXTO_PRIMARIO, fontSize: 13.5, fontFamily: FUENTE_BODY_SEMI },
   botonSalir: {
-    minHeight: 44,
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     borderRadius: 999,
-    backgroundColor: 'rgba(8,22,51,0.4)',
+    backgroundColor: VIDRIO_ENCABEZADO,
     borderWidth: 1,
     borderColor: 'rgba(252,165,165,0.45)',
   },
   botonSalirTexto: { color: '#fecaca', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
 
-  acciones: { gap: 12, marginTop: -40 },
-  accionPrincipal: {
-    minHeight: 96,
+  cifras: { flexDirection: 'row', gap: 8 },
+  cifra: {
+    flex: 1,
+    gap: 2,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: VIDRIO_ENCABEZADO,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  cifraDestacada: { backgroundColor: MARCA.oro, borderColor: MARCA.oro },
+  cifraNumero: { color: TEXTO_PRIMARIO, fontSize: 28, fontFamily: FUENTE_DISPLAY, lineHeight: 33, marginTop: 4, fontVariant: ['tabular-nums'] },
+  cifraEtiqueta: { color: 'rgba(245,243,239,0.8)', fontSize: 12.5, fontFamily: FUENTE_BODY_SEMI, lineHeight: 16 },
+  cifraEtiquetaTinta: { color: 'rgba(11,29,69,0.8)' },
+  textoTinta: { color: MARCA.tinta },
+
+  botonPrincipal: {
+    minHeight: 60,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    borderRadius: 24,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.3,
-    shadowRadius: 18,
-    elevation: 10,
-  },
-  discoCamara: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: MARCA.tinta,
-  },
-  anilloCamara: {
-    position: 'absolute',
-    width: 58,
-    height: 58,
-    borderRadius: 29,
-    borderWidth: 2,
-    borderColor: MARCA.tinta,
-  },
-  accionPrincipalTextos: { flex: 1, gap: 2 },
-  accionPrincipalTitulo: { color: MARCA.tinta, fontSize: 20, fontFamily: FUENTE_DISPLAY, lineHeight: 25 },
-  accionPrincipalTexto: { color: 'rgba(11,29,69,0.78)', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
-  accionPrincipalLado: { alignItems: 'flex-end', gap: 6 },
-  cuentaOscura: {
-    color: MARCA.tinta,
-    fontSize: 12.5,
-    fontFamily: FUENTE_BODY_BOLD,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: 'rgba(11,29,69,0.12)',
+    gap: 10,
+    borderRadius: 18,
     overflow: 'hidden',
   },
-  accionSecundaria: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, minHeight: 72 },
-  iconoSecundario: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(245,197,66,0.14)',
-  },
-  accionSecundariaTitulo: { color: TEXTO_PRIMARIO, fontSize: 17, fontFamily: FUENTE_BODY_BOLD },
-  accionSecundariaTexto: { color: NEUTRAL_400, fontSize: 13.5, fontFamily: FUENTE_BODY },
-  cuentaClara: {
-    color: MARCA.oro,
-    fontSize: 12.5,
-    fontFamily: FUENTE_BODY_BOLD,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: 'rgba(245,197,66,0.12)',
-    overflow: 'hidden',
-  },
+  botonPrincipalTexto: { color: MARCA.tinta, fontSize: 18, fontFamily: FUENTE_DISPLAY },
+
+  seccion: { gap: 10, marginTop: 4 },
+  seccionCabecera: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, paddingHorizontal: 2 },
+  seccionTitulo: { color: TEXTO_PRIMARIO, fontSize: 19, fontFamily: FUENTE_DISPLAY },
+  seccionSub: { color: NEUTRAL_400, fontSize: 13, fontFamily: FUENTE_BODY, marginTop: 2 },
+  verTodas: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 36 },
+  verTodasTexto: { color: MARCA.oro, fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
 
   tarjeta: {
-    gap: 12,
-    padding: 18,
-    borderRadius: 22,
+    borderRadius: 20,
     backgroundColor: SUPERFICIE,
     borderWidth: 1,
     borderColor: BORDE_SUPERFICIE,
   },
+  lista: { paddingHorizontal: 14 },
+  filaPendiente: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  filaSeparada: { borderTopWidth: 1, borderTopColor: BORDE_SUPERFICIE },
+  chipTipo: {
+    minWidth: 48,
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 10,
+    backgroundColor: 'rgba(96,165,250,0.14)',
+  },
+  chipTipoTexto: { color: '#93c5fd', fontSize: 13, fontFamily: FUENTE_BODY_BOLD },
+  pendienteNumero: { color: TEXTO_PRIMARIO, fontSize: 16, fontFamily: FUENTE_BODY_BOLD, fontVariant: ['tabular-nums'] },
+  pendienteDetalle: { color: NEUTRAL_400, fontSize: 13, fontFamily: FUENTE_BODY },
+  pendienteLado: { alignItems: 'flex-end', gap: 2 },
+  pendienteUnidades: { color: MARCA.oro, fontSize: 14.5, fontFamily: FUENTE_BODY_BOLD, fontVariant: ['tabular-nums'] },
+  pendienteHace: { color: NEUTRAL_400, fontSize: 12, fontFamily: FUENTE_BODY },
+  vacio: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 },
+  vacioTexto: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 14, fontFamily: FUENTE_BODY },
+
   avisoSinConexion: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -801,34 +685,13 @@ const estilos = StyleSheet.create({
   },
   avisoSinConexionTexto: { flex: 1, color: '#fca5a5', fontSize: 14, fontFamily: FUENTE_BODY },
 
-  consejo: { gap: 10, padding: 16 },
-  // Alto minimo fijo: los consejos tienen largos distintos y sin esto la
-  // tarjeta "saltaria" de alto en cada cambio.
-  consejoFila: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 62 },
-  consejoIcono: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  consejoTexto: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 15, fontFamily: FUENTE_BODY, lineHeight: 21 },
-  consejoPie: { flexDirection: 'row', justifyContent: 'space-between', paddingLeft: 52 },
-  consejoPieTexto: { color: NEUTRAL_400, fontSize: 12.5, fontFamily: FUENTE_BODY_SEMI },
+  consejo: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, minHeight: 76 },
+  consejoIcono: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  consejoTexto: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 14, fontFamily: FUENTE_BODY, lineHeight: 20 },
 
   soporte: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
-  soporteIcono: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: 'rgba(245,197,66,0.14)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   soporteTitulo: { color: TEXTO_PRIMARIO, fontSize: 15, fontFamily: FUENTE_BODY_SEMI },
-  soporteTexto: { color: NEUTRAL_400, fontSize: 13.5, fontFamily: FUENTE_BODY },
-  botonWhatsapp: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: '#1faa59',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  soporteTexto: { color: NEUTRAL_400, fontSize: 13, fontFamily: FUENTE_BODY },
 
-  version: { color: NEUTRAL_400, fontSize: 12.5, fontFamily: FUENTE_BODY, textAlign: 'center', paddingTop: 4 },
+  version: { color: NEUTRAL_400, fontSize: 12.5, fontFamily: FUENTE_BODY, textAlign: 'center' },
 });
