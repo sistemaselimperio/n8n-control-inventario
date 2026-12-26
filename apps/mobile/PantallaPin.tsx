@@ -383,7 +383,7 @@ function VistaPin({
         <Text style={styles.tituloPin} accessibilityRole="header">
           Ingresa tu PIN
         </Text>
-        <Text style={styles.subtitulo}>Tu PIN te identifica, no hace falta elegir tu nombre.</Text>
+        <Text style={styles.subtitulo}>Usa el PIN de tu sección.</Text>
       </View>
 
       {/* Zona de los puntos: el campo real va encima, transparente, asi que
