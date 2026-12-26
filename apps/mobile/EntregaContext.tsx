@@ -358,7 +358,7 @@ export function HeaderEntrega() {
             // registrando la entrega igual. Se bloquea mientras cargando
             // para que el operador espere a que termine o falle.
             if (cargando) {
-              Alert.alert('Espera un momento', 'Hay un envío en curso -- esperá a que termine antes de cerrar sesión.');
+              Alert.alert('Espera un momento', 'Hay un envío en curso. Espera a que termine antes de cerrar sesión.');
               return;
             }
             cerrarSesion();

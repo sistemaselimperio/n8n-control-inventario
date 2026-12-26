@@ -27,12 +27,13 @@ import {
   MENSAJE_REMISION_EN_DESPACHOS,
   mensajeError,
 } from './errorMessages';
-import { comprimirParaEnvio, formatearIdentificador, HeaderEntrega, useEntrega } from './EntregaContext';
+import { comprimirParaEnvio, formatearIdentificador, useEntrega } from './EntregaContext';
 import {
   ACENTO,
   ContenidoBoton,
   FUENTE_BODY,
   FUENTE_BODY_SEMI,
+  FUENTE_DISPLAY,
   NEUTRAL_400,
   NEUTRAL_500,
   NEUTRAL_700,
@@ -78,17 +79,24 @@ function VistaFoto({
       <Pressable
         onPress={onTomar}
         disabled={deshabilitado}
+        accessibilityRole="button"
+        accessibilityLabel={vacioTitulo}
         style={({ pressed }) => [estilosFoto.vacio, pressed && estilosFoto.vacioPresionado]}
       >
+        {/* Esquinas de visor: marcan donde va el documento (quietas). */}
+        <View style={[estilosFoto.esquina, estilosFoto.esquinaSupIzq]} />
+        <View style={[estilosFoto.esquina, estilosFoto.esquinaSupDer]} />
+        <View style={[estilosFoto.esquina, estilosFoto.esquinaInfIzq]} />
+        <View style={[estilosFoto.esquina, estilosFoto.esquinaInfDer]} />
         <View style={estilosFoto.circuloCamara}>
-          <Ionicons name={vacioIcono} size={34} color={ACENTO} />
+          <Ionicons name={vacioIcono} size={34} color={TEXTO_SOBRE_ACENTO} />
         </View>
         <Text style={estilosFoto.vacioTitulo}>{vacioTitulo}</Text>
         {consejos ? (
           <View style={estilosFoto.consejos}>
             {consejos.map((c) => (
               <View key={c.texto} style={estilosFoto.consejo}>
-                <Ionicons name={c.icono} size={14} color={NEUTRAL_400} />
+                <Ionicons name={c.icono} size={16} color={ACENTO} />
                 <Text style={estilosFoto.consejoTexto}>{c.texto}</Text>
               </View>
             ))}
@@ -104,6 +112,12 @@ function VistaFoto({
         <Image source={{ uri }} style={styles.preview} resizeMode="cover" />
       </Pressable>
 
+      {!procesando ? (
+        <View style={estilosFoto.insigniaLista} pointerEvents="none">
+          <Ionicons name="checkmark-circle" size={15} color="#34d399" />
+          <Text style={estilosFoto.insigniaListaTexto}>Foto lista</Text>
+        </View>
+      ) : null}
       {procesando ? (
         <View style={estilosFoto.velo}>
           <ActivityIndicator color={TEXTO_PRIMARIO} size="large" />
@@ -511,17 +525,54 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <HeaderEntrega />
+        {/* Encabezado propio de Captura: titulo de la tarea, quien y donde
+            (Salir vive en Inicio), y los pasos del registro. */}
+        <View style={estilosFoto.encabezado}>
+          <Text style={estilosFoto.titulo} accessibilityRole="header">
+            {esRemision ? 'Registrar remisión' : 'Registrar despacho'}
+          </Text>
+          {empleado && sede ? (
+            <View style={estilosFoto.identidad}>
+              <Ionicons name="location" size={14} color={ACENTO} />
+              <Text style={estilosFoto.identidadTexto} numberOfLines={1}>
+                {empleado.nombre} · {sede.nombre}
+              </Text>
+            </View>
+          ) : null}
+        </View>
 
-        <View style={styles.tarjeta}>
-          <View style={styles.filaConIcono}>
-            <Text style={styles.etiquetaSeccion}>{esRemision ? 'Foto de la remisión' : 'Foto de la factura'}</Text>
-            {documentoIdentificado ? (
+        <View style={estilosFoto.pasos} accessibilityLabel={`Paso 1 de 3: foto${foto ? ' lista' : ''}. Luego cantidades y listo.`}>
+          {[
+            { n: 1, texto: 'Foto' },
+            { n: 2, texto: 'Cantidades' },
+            { n: 3, texto: 'Listo' },
+          ].map((paso, i) => {
+            const actual = paso.n === 1;
+            const hecho = paso.n === 1 && !!foto;
+            return (
+              <View key={paso.n} style={[estilosFoto.paso, i > 0 && estilosFoto.pasoConLinea]}>
+                {i > 0 ? <View style={estilosFoto.pasoLinea} /> : null}
+                <View style={[estilosFoto.pasoNumero, actual && estilosFoto.pasoNumeroActual, hecho && estilosFoto.pasoNumeroHecho]}>
+                  {hecho ? (
+                    <Ionicons name="checkmark" size={14} color="#fff" />
+                  ) : (
+                    <Text style={[estilosFoto.pasoNumeroTexto, actual && estilosFoto.pasoNumeroTextoActual]}>{paso.n}</Text>
+                  )}
+                </View>
+                <Text style={[estilosFoto.pasoTexto, actual && estilosFoto.pasoTextoActual]}>{paso.texto}</Text>
+              </View>
+            );
+          })}
+        </View>
+
+        <View style={estilosFoto.marcoFoto}>
+          {documentoIdentificado ? (
+            <View style={styles.filaConIcono}>
               <Text style={styles.badgeIdentificador}>
                 {formatearIdentificador(documentoIdentificado.tipo, documentoIdentificado.indicativo_numero)}
               </Text>
-            ) : null}
-          </View>
+            </View>
+          ) : null}
           <VistaFoto
             uri={foto}
             deshabilitado={cargando}
@@ -530,7 +581,7 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
             onTomar={tomarFoto}
             onRotar={rotarFoto}
             onAmpliar={() => foto && setFotoAmpliada(foto)}
-            vacioTitulo="Toca para tomar la foto"
+            vacioTitulo={esRemision ? 'Toca para fotografiar la remisión' : 'Toca para fotografiar la factura'}
             vacioIcono="camera"
             consejos={consejosFoto(esRemision)}
           />
@@ -619,8 +670,8 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
               style={({ pressed }) => [estilosFoto.botonSecundario, pressed && styles.botonPresionado]}
               onPress={elegirDeGaleria}
             >
-              <Ionicons name="images-outline" size={18} color={NEUTRAL_400} />
-              <Text style={estilosFoto.botonSecundarioTexto}>{foto ? 'Cambiar de galería' : 'Galería'}</Text>
+              <Ionicons name="images-outline" size={19} color={TEXTO_PRIMARIO} />
+              <Text style={estilosFoto.botonSecundarioTexto}>{foto ? 'Otra de galería' : 'Desde galería'}</Text>
             </Pressable>
 
             <Pressable
@@ -631,8 +682,8 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
                 navigation.navigate('Buscar');
               }}
             >
-              <Ionicons name="search-outline" size={18} color={NEUTRAL_400} />
-              <Text style={estilosFoto.botonSecundarioTexto}>{esRemision ? 'Consultar remisión' : 'Consultar factura'}</Text>
+              <Ionicons name="search-outline" size={19} color={TEXTO_PRIMARIO} />
+              <Text style={estilosFoto.botonSecundarioTexto}>Buscar por número</Text>
             </Pressable>
           </View>
         </View>
@@ -642,40 +693,80 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
   );
 }
 
+const ESQUINA = 26;
+
 const estilosFoto = StyleSheet.create({
-  vacio: {
-    height: 300,
-    borderRadius: 14,
+  encabezado: { gap: 6 },
+  titulo: { color: TEXTO_PRIMARIO, fontSize: 26, fontFamily: FUENTE_DISPLAY, lineHeight: 31 },
+  identidad: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  identidadTexto: { flexShrink: 1, color: 'rgba(245,243,239,0.75)', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
+
+  // Pasos del registro: 1 Foto, 2 Cantidades, 3 Listo.
+  pasos: { flexDirection: 'row', alignItems: 'center' },
+  paso: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  // Pasos 2 y 3 crecen: la linea que los une rellena el espacio parejo.
+  pasoConLinea: { flex: 1 },
+  pasoLinea: { flex: 1, height: 1.5, backgroundColor: NEUTRAL_700, marginHorizontal: 6 },
+  pasoNumero: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: 'rgba(245,197,66,0.55)',
-    backgroundColor: 'rgba(245,197,66,0.06)',
+    borderColor: NEUTRAL_700,
+  },
+  pasoNumeroActual: { borderColor: ACENTO, backgroundColor: 'rgba(245,197,66,0.14)' },
+  pasoNumeroHecho: { borderColor: '#3d8e33', backgroundColor: '#3d8e33' },
+  pasoNumeroTexto: { color: NEUTRAL_400, fontSize: 12.5, fontFamily: FUENTE_BODY_SEMI },
+  pasoNumeroTextoActual: { color: ACENTO },
+  pasoTexto: { flexShrink: 1, color: NEUTRAL_400, fontSize: 13.5, fontFamily: FUENTE_BODY_SEMI },
+  pasoTextoActual: { color: TEXTO_PRIMARIO },
+
+  marcoFoto: { gap: 10 },
+  vacio: {
+    height: 340,
+    borderRadius: 22,
+    backgroundColor: '#0f2350',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
-    padding: 16,
+    gap: 14,
+    padding: 24,
   },
-  vacioPresionado: { backgroundColor: 'rgba(245,197,66,0.14)' },
+  vacioPresionado: { backgroundColor: '#14295c' },
+  esquina: { position: 'absolute', width: ESQUINA, height: ESQUINA, borderColor: ACENTO },
+  esquinaSupIzq: { top: 18, left: 18, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 8 },
+  esquinaSupDer: { top: 18, right: 18, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 8 },
+  esquinaInfIzq: { bottom: 18, left: 18, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 8 },
+  esquinaInfDer: { bottom: 18, right: 18, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 8 },
   circuloCamara: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: 'rgba(245,197,66,0.16)',
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: ACENTO,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  vacioTitulo: { color: TEXTO_PRIMARIO, fontSize: 16, fontFamily: FUENTE_BODY_SEMI, textAlign: 'center' },
-  consejos: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 4 },
-  consejo: {
+  vacioTitulo: { color: TEXTO_PRIMARIO, fontSize: 17, fontFamily: FUENTE_BODY_SEMI, textAlign: 'center' },
+  // Consejos como lista corta y legible, no como chips.
+  consejos: { alignSelf: 'stretch', gap: 8, marginTop: 4, paddingHorizontal: 12 },
+  consejo: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  consejoTexto: { flex: 1, color: 'rgba(245,243,239,0.78)', fontSize: 14, fontFamily: FUENTE_BODY },
+  insigniaLista: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 12,
-    backgroundColor: NEUTRAL_800,
+    borderRadius: 14,
+    backgroundColor: 'rgba(8,22,51,0.82)',
   },
-  consejoTexto: { color: NEUTRAL_400, fontSize: 12, fontFamily: FUENTE_BODY },
+  insigniaListaTexto: { color: TEXTO_PRIMARIO, fontSize: 13, fontFamily: FUENTE_BODY_SEMI },
   controles: {
     position: 'absolute',
     left: 10,
@@ -686,15 +777,15 @@ const estilosFoto = StyleSheet.create({
     gap: 8,
   },
   botonSobreFoto: {
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
     borderRadius: 20,
-    backgroundColor: 'rgba(8,22,51,0.78)',
+    backgroundColor: 'rgba(8,22,51,0.82)',
   },
-  botonSobreFotoTexto: { color: TEXTO_PRIMARIO, fontSize: 13, fontFamily: FUENTE_BODY_SEMI },
+  botonSobreFotoTexto: { color: TEXTO_PRIMARIO, fontSize: 13.5, fontFamily: FUENTE_BODY_SEMI },
   velo: {
     position: 'absolute',
     top: 0,
@@ -710,19 +801,19 @@ const estilosFoto = StyleSheet.create({
   },
   veloTexto: { color: TEXTO_PRIMARIO, fontSize: 15, fontFamily: FUENTE_BODY_SEMI, textAlign: 'center' },
   tarjetaTraslado: { borderColor: 'rgba(251,191,36,0.45)' },
-  botonPrincipal: { paddingVertical: 18 },
+  botonPrincipal: { paddingVertical: 18, borderRadius: 18 },
   filaSecundaria: { flexDirection: 'row', gap: 10 },
   botonSecundario: {
     flex: 1,
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 13,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: NEUTRAL_700,
-    backgroundColor: 'transparent',
+    borderColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: '#0f2350',
   },
-  botonSecundarioTexto: { color: NEUTRAL_400, fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
+  botonSecundarioTexto: { color: TEXTO_PRIMARIO, fontSize: 14.5, fontFamily: FUENTE_BODY_SEMI },
 });
