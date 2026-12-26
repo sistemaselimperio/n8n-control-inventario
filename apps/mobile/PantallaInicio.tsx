@@ -1,13 +1,15 @@
 // Tab de Inicio -- lo primero que se ve despues del login (ver
 // PantallaEntrada.tsx). Con los colores del logo de la empresa (MARCA en
 // vidrio.tsx), pero con un diseño propio, distinto del login:
-//   - Encabezado en degradado cielo -> azul con esquinas redondeadas: marca,
-//     conexion con el backend, saludo, sede, calendario con el dia y
-//     las cifras de lo registrado hoy.
+//   - Encabezado en degradado cielo -> azul con esquinas redondeadas: saludo
+//     y fecha, conexion con el backend, la seccion en sesion (titulo), su
+//     sede y el boton Salir.
 //     Fondo con lineas diagonales quietas (ver FondoEncabezado) -- antes se
 //     desplazaban y tenian un destello de luz; se quito la animacion.
-//   - Debajo, sobre azul noche: consejo del dia, soporte y version instalada
-//     (para saber si se puede trabajar y, en soporte, que version tiene).
+//   - Debajo, sobre azul noche: la accion principal "Registrar despacho"
+//     (losa dorada montada sobre el borde del encabezado, lleva a la camara)
+//     y Remisiones, cada una con lo registrado hoy; consejo del dia, soporte
+//     y version instalada.
 //
 // Algunas piezas (Presionable, useEntrada, saludo, SOPORTE...) las reusan
 // PantallaEntrada.tsx y PantallaLogin.tsx.
@@ -30,7 +32,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useIsFocused } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Updates from 'expo-updates';
 
@@ -44,7 +46,7 @@ import {
   NEUTRAL_400,
   TEXTO_PRIMARIO,
 } from './tema';
-import { Avatar, MARCA, vibrar } from './vidrio';
+import { DEGRADADO_ACENTO, MARCA, vibrar } from './vidrio';
 
 // Sin numero de version a proposito: "version" de app.json entra en el
 // fingerprint (runtimeVersion policy), cambiarlo haria que la actualizacion
@@ -108,13 +110,13 @@ const CONSEJOS: { area: AreaConsejo; icono: keyof typeof Ionicons.glyphMap; text
   { area: 'despachos', icono: 'search-outline', texto: 'Si no tienes la foto a mano, puedes buscar la factura por su número para actualizarla.' },
   { area: 'general', icono: 'wifi-outline', texto: 'Mira la pastilla de conexión arriba: si dice «Conectado», puedes enviar sin problema.' },
   { area: 'despachos', icono: 'document-text-outline', texto: 'Las remisiones (RM2, RM3 y RSF) se fotografían en la pestaña Remisiones, no en Despachos.' },
-  { area: 'general', icono: 'key-outline', texto: 'Tu PIN es personal: no lo compartas con nadie, ni siquiera con un compañero.' },
+  { area: 'general', icono: 'key-outline', texto: 'El PIN es de tu sección: no lo compartas con personas de otras áreas.' },
   { area: 'despachos', icono: 'eye-outline', texto: 'Si la foto sale borrosa, repítela: una foto nítida evita que el documento quede en revisión.' },
   { area: 'general', icono: 'battery-charging-outline', texto: 'Empieza el turno con el celular cargado: la cámara y la conexión gastan batería.' },
   { area: 'despachos', icono: 'scan-circle-outline', texto: 'Fotografía el documento completo, con los cuatro bordes a la vista y sin dedos encima.' },
   { area: 'despachos', icono: 'repeat-outline', texto: 'Un documento se puede entregar en varias visitas: cada vez vuelve a fotografiarlo y registra lo que sale.' },
   { area: 'despachos', icono: 'copy-outline', texto: 'Si un documento ya se entregó completo, la app te avisará que está duplicado: no hace falta registrarlo otra vez.' },
-  { area: 'general', icono: 'apps-outline', texto: 'Toca los pendientes del Inicio para ir directo a esa sección.' },
+  { area: 'general', icono: 'apps-outline', texto: 'Desde Inicio, toca «Registrar despacho» para ir directo a la cámara.' },
 ];
 
 // Contacto de soporte -- boton de WhatsApp (link wa.me: abre la app si esta
@@ -308,21 +310,17 @@ const INFO_CONEXION: Record<EstadoConexion, { texto: string; corto: string; colo
   sin_conexion: { texto: 'Sin conexión al servidor', corto: 'Sin conexión · Reintentar', color: '#f87171', borde: 'rgba(248,113,113,0.45)' },
 };
 
-// Carrusel de consejos: una barra de progreso se llena en
-// SEGUNDOS_POR_CONSEJO y al completarse pasa al siguiente, que entra
-// deslizandose con fundido (Animated del core, sin librerias); tocar adelanta
-// uno. Se pausa cuando Inicio no esta en pantalla (useIsFocused) para no
-// trabajar de fondo. Con "reducir movimiento" cambia sin deslizar, y con
-// lector de pantalla no avanza solo (el texto cambiaria mientras se esta
-// leyendo): se adelanta tocando.
+// Consejo del dia: rota solo cada SEGUNDOS_POR_CONSEJO (entra deslizandose
+// con fundido) y tocar adelanta uno. Se pausa cuando Inicio no esta en
+// pantalla (useIsFocused) para no trabajar de fondo. Con "reducir movimiento"
+// cambia sin deslizar, y con lector de pantalla no avanza solo (el texto
+// cambiaria mientras se esta leyendo): se adelanta tocando.
 function CarruselConsejos({ reducirMovimiento }: { reducirMovimiento: boolean }) {
   const enPantalla = useIsFocused();
   const lectorPantalla = usePreferenciaAccesibilidad(AccessibilityInfo.isScreenReaderEnabled, 'screenReaderChanged');
   const [indice, setIndice] = useState(() => indiceDelDia(new Date()));
-  const [anchoBarra, setAnchoBarra] = useState(0);
   // -1 = entrando desde la derecha, 0 = visible, 1 = saliendo a la izquierda.
   const transicion = useRef(new Animated.Value(0)).current;
-  const progreso = useRef(new Animated.Value(0)).current;
 
   const avanzar = useCallback(() => {
     if (reducirMovimiento) {
@@ -336,22 +334,13 @@ function CarruselConsejos({ reducirMovimiento }: { reducirMovimiento: boolean })
     });
   }, [transicion, reducirMovimiento]);
 
-  // La barra arranca de cero en cada consejo (tambien al tocar), asi uno
+  // El reloj arranca de cero en cada consejo (tambien al tocar), asi uno
   // recien adelantado a mano se ve los segundos completos.
   useEffect(() => {
-    progreso.setValue(0);
     if (!enPantalla || lectorPantalla) return;
-    const llenado = Animated.timing(progreso, {
-      toValue: 1,
-      duration: SEGUNDOS_POR_CONSEJO * 1000,
-      easing: Easing.linear,
-      useNativeDriver: true,
-    });
-    llenado.start(({ finished }) => {
-      if (finished) avanzar();
-    });
-    return () => llenado.stop();
-  }, [indice, enPantalla, lectorPantalla, avanzar, progreso]);
+    const id = setTimeout(avanzar, SEGUNDOS_POR_CONSEJO * 1000);
+    return () => clearTimeout(id);
+  }, [indice, enPantalla, lectorPantalla, avanzar]);
 
   const consejo = CONSEJOS[indice];
   const area = AREAS_CONSEJO[consejo.area];
@@ -366,60 +355,30 @@ function CarruselConsejos({ reducirMovimiento }: { reducirMovimiento: boolean })
       accessibilityRole="button"
       accessibilityLabel={`Consejo ${indice + 1} de ${CONSEJOS.length}, ${area.texto}: ${consejo.texto}`}
       accessibilityHint="Toca para ver el siguiente consejo"
-      estilo={[estilos.tarjeta, estilos.consejoTarjeta]}
+      estilo={[estilos.tarjeta, estilos.consejo]}
     >
-      <View style={estilos.consejoEncabezado}>
-        <View style={estilos.consejoIconoBombilla}>
-          <Ionicons name="bulb" size={12} color={MARCA.oro} />
-        </View>
-        <Text style={estilos.consejoEtiqueta}>Consejo</Text>
-        <Animated.View style={[estilos.chipArea, { borderColor: area.color }, estiloTransicion]}>
-          <Ionicons name={area.icono} size={12} color={area.color} />
-          <Text style={[estilos.chipAreaTexto, { color: area.color }]}>{area.texto}</Text>
-        </Animated.View>
-        <Text style={estilos.consejoContador}>
-          {indice + 1}/{CONSEJOS.length}
-        </Text>
-      </View>
-
       <Animated.View style={[estilos.consejoFila, estiloTransicion]}>
         <View style={[estilos.consejoIcono, { backgroundColor: `${area.color}1f` }]}>
-          <Ionicons name={consejo.icono} size={18} color={area.color} />
+          <Ionicons name={consejo.icono} size={20} color={area.color} />
         </View>
         <Text style={estilos.consejoTexto}>{consejo.texto}</Text>
       </Animated.View>
-
-      {/* Barra de tiempo hasta el siguiente consejo (decorativa para
-          TalkBack; con lector de pantalla queda vacia porque no avanza solo). */}
-      <View
-        style={estilos.barraFondo}
-        onLayout={(e) => setAnchoBarra(e.nativeEvent.layout.width)}
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-      >
-        <Animated.View
-          style={[
-            estilos.barraRelleno,
-            {
-              backgroundColor: area.color,
-              width: anchoBarra,
-              transform: [{ translateX: progreso.interpolate({ inputRange: [0, 1], outputRange: [-anchoBarra, 0] }) }],
-            },
-          ]}
-        />
+      <View style={estilos.consejoPie} importantForAccessibility="no-hide-descendants">
+        <Text style={estilos.consejoPieTexto}>Toca para ver otro consejo</Text>
+        <Text style={estilos.consejoPieTexto}>
+          {indice + 1} de {CONSEJOS.length}
+        </Text>
       </View>
     </Presionable>
   );
 }
 
-// Lo registrado hoy por el bodeguero en su sede, como cifras dentro del
-// encabezado.
-// Se recarga cada vez que se vuelve a Inicio; si falla la red no se muestra
-// (mismo criterio que Pendientes).
-function CifrasHoy() {
+// Lo registrado hoy por la seccion en su sede. Se recarga cada vez que se
+// vuelve a Inicio; si falla la red queda en null y las acciones no muestran
+// cifra.
+function useResumenHoy(): { despachos: number; remisiones: number } | null {
   const { sesion } = useSesion();
   const [resumen, setResumen] = useState<{ despachos: number; remisiones: number } | null>(null);
-
   useFocusEffect(
     useCallback(() => {
       if (sesion.tipo !== 'bodega') return;
@@ -432,33 +391,59 @@ function CifrasHoy() {
       };
     }, [sesion])
   );
+  return resumen;
+}
 
-  if (sesion.tipo !== 'bodega' || !resumen) return null;
+const textoHoy = (n: number) => (n === 1 ? '1 hoy' : `${n} hoy`);
 
-  const cifras: { clave: string; numero: number; etiqueta: string; icono: keyof typeof Ionicons.glyphMap }[] = [
-    { clave: 'despachos', numero: resumen.despachos, etiqueta: 'Despachos hoy', icono: 'cube-outline' },
-  ];
-  if (tieneAcceso(sesion, 'Remisiones')) {
-    cifras.push({ clave: 'remisiones', numero: resumen.remisiones, etiqueta: 'Remisiones hoy', icono: 'document-text-outline' });
-  }
-
+// Accion principal: losa dorada que lleva directo a la camara de Despachos.
+// El disco de la camara tiene un anillo que late suave mientras hay conexion.
+function AccionPrincipal({
+  cantidadHoy,
+  latir,
+  onPress,
+}: {
+  cantidadHoy: number | null;
+  latir: boolean;
+  onPress: () => void;
+}) {
+  const latido = useLatido(2200, latir);
   return (
-    <View style={estilos.cifras} accessibilityLabel={`Lo que registraste hoy: ${cifras.map((c) => `${c.numero} ${c.etiqueta}`).join(', ')}`}>
-      {cifras.map((c) => (
-        <View key={c.clave} style={estilos.cifra}>
-          <View style={estilos.cifraFila}>
-            <Ionicons name={c.icono} size={15} color={MARCA.oro} />
-            <Text style={estilos.cifraEtiqueta}>{c.etiqueta}</Text>
-          </View>
-          <Text style={estilos.cifraNumero}>{c.numero}</Text>
-        </View>
-      ))}
-    </View>
+    <Presionable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Registrar despacho. Toma la foto de la guía o factura${cantidadHoy !== null ? `. ${textoHoy(cantidadHoy)}` : ''}`}
+      estilo={estilos.accionPrincipal}
+    >
+      <LinearGradient colors={DEGRADADO_ACENTO} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+      <View style={estilos.discoCamara}>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            estilos.anilloCamara,
+            {
+              opacity: latido.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }),
+              transform: [{ scale: latido.interpolate({ inputRange: [0, 1], outputRange: [1, 1.55] }) }],
+            },
+          ]}
+        />
+        <Ionicons name="camera" size={28} color={MARCA.oro} />
+      </View>
+      <View style={estilos.accionPrincipalTextos}>
+        <Text style={estilos.accionPrincipalTitulo}>Registrar despacho</Text>
+        <Text style={estilos.accionPrincipalTexto}>Toma la foto de la guía o factura</Text>
+      </View>
+      <View style={estilos.accionPrincipalLado}>
+        {cantidadHoy !== null ? <Text style={estilos.cuentaOscura}>{textoHoy(cantidadHoy)}</Text> : null}
+        <Ionicons name="arrow-forward" size={22} color={MARCA.tinta} />
+      </View>
+    </Presionable>
   );
 }
 
 export default function PantallaInicio() {
   const insets = useSafeAreaInsets();
+  const navegacion = useNavigation<any>();
   const enPantalla = useIsFocused();
   const reducirMovimiento = useReducirMovimiento();
   const animar = enPantalla && !reducirMovimiento;
@@ -467,10 +452,12 @@ export default function PantallaInicio() {
   const entrada = useEntrada(4, reducirMovimiento);
   const { sesion, cerrarSesion } = useSesion();
   const lugar = lugarSesion(sesion);
+  const resumen = useResumenHoy();
+  const conRemisiones = tieneAcceso(sesion, 'Remisiones');
 
-  // El celular lo comparten varios bodegueros: al terminar se cierra la
-  // sesion para que el siguiente entre con su nombre. Se confirma para que un
-  // toque sin querer no saque a nadie a mitad del turno.
+  // El celular lo comparte la seccion: al terminar se cierra la sesion para
+  // que la siguiente entre con su PIN. Se confirma para que un toque sin
+  // querer no saque a nadie a mitad del turno.
   const confirmarCierre = () => {
     vibrar.seleccion();
     Alert.alert('Cerrar sesión', `¿Cerrar la sesión de ${sesion.empleado.nombre}?`, [
@@ -509,7 +496,12 @@ export default function PantallaInicio() {
   );
 
   const { texto: textoSaludo, icono: iconoSaludo } = saludo(ahora.getHours());
-  const dia = DIAS[ahora.getDay()];
+  const fecha = `${DIAS[ahora.getDay()]} ${ahora.getDate()} de ${MESES[ahora.getMonth()]}`;
+
+  const ir = (area: 'Despachos' | 'Remisiones') => {
+    vibrar.seleccion();
+    navegacion.navigate(area);
+  };
 
   const abrirWhatsapp = () =>
     abrirEnlace(
@@ -531,22 +523,21 @@ export default function PantallaInicio() {
             <FondoEncabezado />
 
             <View style={estilos.barraSuperior}>
-              <Text style={estilos.marca} numberOfLines={1}>
-                Comercializadora El Imperio
-              </Text>
+              <View style={estilos.filaSaludo} accessibilityLabel={`${textoSaludo}. ${fecha}`}>
+                <Ionicons name={iconoSaludo} size={18} color={MARCA.oro} />
+                <Text style={estilos.saludo} numberOfLines={1}>
+                  {textoSaludo} · <Text style={estilos.fecha}>{fecha}</Text>
+                </Text>
+              </View>
               <PastillaConexion conexion={conexion} onReintentar={verificarConexion} animar={animar} />
             </View>
 
-            {/* Saludo y sede a la izquierda, calendario a la derecha. */}
-            <View style={estilos.filaPrincipal}>
-              <View style={estilos.columnaSaludo}>
-                <View style={estilos.filaSaludo}>
-                  <Ionicons name={iconoSaludo} size={26} color={MARCA.oro} />
-                  <Text style={estilos.saludo} accessibilityRole="header">
-                    {textoSaludo}
-                  </Text>
-                </View>
-                <Text style={estilos.fecha}>{dia.charAt(0).toUpperCase() + dia.slice(1)}</Text>
+            {/* Quien esta en sesion (la seccion), en que sede, y como salir. */}
+            <View style={estilos.filaSesion}>
+              <View style={estilos.columnaSesion}>
+                <Text style={estilos.nombreSesion} numberOfLines={2} accessibilityRole="header">
+                  {sesion.empleado.nombre}
+                </Text>
                 <View style={estilos.chipLugar}>
                   <Ionicons name={lugar.icono} size={14} color={MARCA.oro} />
                   <Text style={estilos.chipLugarTexto} numberOfLines={1}>
@@ -554,24 +545,50 @@ export default function PantallaInicio() {
                   </Text>
                 </View>
               </View>
-              <View
-                style={estilos.calendario}
-                accessibilityLabel={`${dia} ${ahora.getDate()} de ${MESES[ahora.getMonth()]}`}
+              <Presionable
+                onPress={confirmarCierre}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={`Cerrar la sesión de ${sesion.empleado.nombre}`}
+                estilo={estilos.botonSalir}
               >
-                <Text style={estilos.calendarioMes}>{MESES[ahora.getMonth()].slice(0, 3)}</Text>
-                <Text style={estilos.calendarioDia}>{ahora.getDate()}</Text>
-              </View>
+                <Ionicons name="log-out-outline" size={18} color="#fecaca" />
+                <Text style={estilos.botonSalirTexto}>Salir</Text>
+              </Presionable>
             </View>
-
-            <CifrasHoy />
           </LinearGradient>
         </Animated.View>
 
         <View style={estilos.cuerpo}>
-          <Animated.View style={[estilos.seccion, estiloEntrada(entrada[1])]}>
+          {/* Acciones: la principal monta sobre el borde del encabezado. */}
+          <Animated.View style={[estilos.acciones, estiloEntrada(entrada[1])]}>
+            <AccionPrincipal
+              cantidadHoy={resumen?.despachos ?? null}
+              latir={animar && conexion === 'conectado'}
+              onPress={() => ir('Despachos')}
+            />
+            {conRemisiones ? (
+              <Presionable
+                onPress={() => ir('Remisiones')}
+                accessibilityRole="button"
+                accessibilityLabel={`Remisiones. RM2, RM3 y RSF${resumen ? `. ${textoHoy(resumen.remisiones)}` : ''}`}
+                estilo={[estilos.tarjeta, estilos.accionSecundaria]}
+              >
+                <View style={estilos.iconoSecundario}>
+                  <Ionicons name="document-text" size={22} color={MARCA.oro} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={estilos.accionSecundariaTitulo}>Remisiones</Text>
+                  <Text style={estilos.accionSecundariaTexto}>RM2, RM3 y RSF</Text>
+                </View>
+                {resumen ? <Text style={estilos.cuentaClara}>{textoHoy(resumen.remisiones)}</Text> : null}
+                <Ionicons name="chevron-forward" size={20} color={NEUTRAL_400} />
+              </Presionable>
+            ) : null}
+
             {conexion === 'sin_conexion' ? (
               // Aviso visible solo cuando hace falta: sin servidor no se puede
-              // enviar nada, mejor saberlo antes de entrar a un area.
+              // enviar nada, mejor saberlo antes de tomar la foto.
               <Presionable
                 onPress={verificarConexion}
                 accessibilityRole="button"
@@ -586,34 +603,13 @@ export default function PantallaInicio() {
                 <Ionicons name="refresh" size={18} color="#f87171" />
               </Presionable>
             ) : null}
-
           </Animated.View>
 
-          <Animated.View style={[estilos.seccion, estiloEntrada(entrada[2])]}>
+          <Animated.View style={estiloEntrada(entrada[2])}>
             <CarruselConsejos reducirMovimiento={reducirMovimiento} />
           </Animated.View>
 
           <Animated.View style={[estilos.seccion, estiloEntrada(entrada[3])]}>
-            {/* Quien esta en sesion y el boton para cerrarla. */}
-            <View style={[estilos.tarjeta, estilos.sesion]}>
-              <Avatar nombre={sesion.empleado.nombre} tamano={42} />
-              <View style={{ flex: 1 }}>
-                <Text style={estilos.sesionEtiqueta}>En sesión</Text>
-                <Text style={estilos.sesionNombre} numberOfLines={1}>
-                  {sesion.empleado.nombre}
-                </Text>
-              </View>
-              <Presionable
-                onPress={confirmarCierre}
-                accessibilityRole="button"
-                accessibilityLabel={`Cerrar la sesión de ${sesion.empleado.nombre}`}
-                estilo={estilos.botonCerrarSesion}
-              >
-                <Ionicons name="log-out-outline" size={18} color="#fca5a5" />
-                <Text style={estilos.botonCerrarSesionTexto}>Salir</Text>
-              </Presionable>
-            </View>
-
             {/* Soporte en una sola fila, con el boton de WhatsApp a la derecha. */}
             <Presionable
               onPress={abrirWhatsapp}
@@ -633,15 +629,7 @@ export default function PantallaInicio() {
               </View>
             </Presionable>
 
-            {/* Pie: indicacion para empezar + version, discretos, justo arriba
-                del menu de tabs. */}
-            <View style={estilos.pie}>
-              <View style={estilos.pieIndicacion}>
-                <Text style={estilos.pieIndicacionTexto}>Elige tu área en el menú de abajo</Text>
-                <Ionicons name="arrow-down" size={14} color={MARCA.oro} />
-              </View>
-              <Text style={estilos.version}>{textoActualizacion()}</Text>
-            </View>
+            <Text style={estilos.version}>{textoActualizacion()}</Text>
           </Animated.View>
         </View>
       </ScrollView>
@@ -651,16 +639,16 @@ export default function PantallaInicio() {
 
 const estilos = StyleSheet.create({
   contenedor: { flex: 1, backgroundColor: MARCA.noche },
-  scroll: { flexGrow: 1, paddingBottom: 20 },
-  cuerpo: { paddingHorizontal: 18, paddingTop: 20, gap: 22 },
+  scroll: { flexGrow: 1, paddingBottom: 24 },
+  cuerpo: { paddingHorizontal: 18, gap: 18 },
   seccion: { gap: 12 },
-  tituloSeccion: { color: TEXTO_PRIMARIO, fontSize: 18, fontFamily: FUENTE_DISPLAY },
 
-  // Encabezado: degradado con esquinas de abajo redondeadas.
+  // Encabezado: degradado con esquinas de abajo redondeadas. El relleno de
+  // abajo deja lugar a la accion principal, que monta sobre el borde.
   encabezado: {
     paddingHorizontal: 20,
-    paddingBottom: 26,
-    gap: 10,
+    paddingBottom: 62,
+    gap: 18,
     borderBottomLeftRadius: 32,
     borderBottomRightRadius: 32,
     overflow: 'hidden',
@@ -677,14 +665,9 @@ const estilos = StyleSheet.create({
   },
   linea: { width: 1.5, height: '100%', backgroundColor: 'rgba(255,255,255,0.06)' },
   barraSuperior: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  marca: {
-    flexShrink: 1,
-    color: 'rgba(245,243,239,0.85)',
-    fontSize: 12.5,
-    fontFamily: FUENTE_BODY_BOLD,
-    textTransform: 'uppercase',
-    letterSpacing: 1.1,
-  },
+  filaSaludo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  saludo: { flexShrink: 1, color: TEXTO_PRIMARIO, fontSize: 15, fontFamily: FUENTE_BODY_BOLD },
+  fecha: { color: 'rgba(245,243,239,0.78)', fontFamily: FUENTE_BODY_SEMI },
   pastilla: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -699,23 +682,9 @@ const estilos = StyleSheet.create({
   puntoZona: { width: 8, height: 8, alignItems: 'center', justifyContent: 'center' },
   punto: { position: 'absolute', width: 8, height: 8, borderRadius: 4 },
 
-  filaPrincipal: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 16 },
-  columnaSaludo: { flex: 1, gap: 6 },
-  filaSaludo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  saludo: { flexShrink: 1, color: TEXTO_PRIMARIO, fontSize: 30, fontFamily: FUENTE_DISPLAY },
-  fecha: { color: 'rgba(245,243,239,0.8)', fontSize: 15, fontFamily: FUENTE_BODY_SEMI },
-  // Hoja de calendario: mes en dorado arriba, dia grande abajo.
-  calendario: {
-    width: 74,
-    paddingVertical: 10,
-    borderRadius: 20,
-    alignItems: 'center',
-    backgroundColor: VIDRIO_ENCABEZADO,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-  },
-  calendarioMes: { color: MARCA.oro, fontSize: 13, fontFamily: FUENTE_BODY_BOLD, textTransform: 'uppercase', letterSpacing: 1 },
-  calendarioDia: { color: TEXTO_PRIMARIO, fontSize: 32, fontFamily: FUENTE_DISPLAY, lineHeight: 36 },
+  filaSesion: { flexDirection: 'row', alignItems: 'flex-end', gap: 14 },
+  columnaSesion: { flex: 1, gap: 10 },
+  nombreSesion: { color: TEXTO_PRIMARIO, fontSize: 30, fontFamily: FUENTE_DISPLAY, lineHeight: 36 },
   chipLugar: {
     alignSelf: 'flex-start',
     maxWidth: '100%',
@@ -730,21 +699,87 @@ const estilos = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.14)',
   },
   chipLugarTexto: { flexShrink: 1, color: TEXTO_PRIMARIO, fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
-  // Cifras de hoy: recuadros de vidrio con el numero grande en dorado.
-  cifras: { flexDirection: 'row', gap: 10, marginTop: 8 },
-  cifra: {
-    flex: 1,
-    gap: 2,
+  // Rojo suave sobre el azul: se distingue sin gritar.
+  botonSalir: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 18,
-    backgroundColor: VIDRIO_ENCABEZADO,
+    borderRadius: 999,
+    backgroundColor: 'rgba(8,22,51,0.4)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: 'rgba(252,165,165,0.45)',
   },
-  cifraFila: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  cifraEtiqueta: { color: 'rgba(245,243,239,0.85)', fontSize: 13, fontFamily: FUENTE_BODY_SEMI },
-  cifraNumero: { color: MARCA.oro, fontSize: 30, fontFamily: FUENTE_DISPLAY, lineHeight: 34 },
+  botonSalirTexto: { color: '#fecaca', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
+
+  acciones: { gap: 12, marginTop: -40 },
+  accionPrincipal: {
+    minHeight: 96,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    borderRadius: 24,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.3,
+    shadowRadius: 18,
+    elevation: 10,
+  },
+  discoCamara: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: MARCA.tinta,
+  },
+  anilloCamara: {
+    position: 'absolute',
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    borderWidth: 2,
+    borderColor: MARCA.tinta,
+  },
+  accionPrincipalTextos: { flex: 1, gap: 2 },
+  accionPrincipalTitulo: { color: MARCA.tinta, fontSize: 20, fontFamily: FUENTE_DISPLAY, lineHeight: 25 },
+  accionPrincipalTexto: { color: 'rgba(11,29,69,0.78)', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
+  accionPrincipalLado: { alignItems: 'flex-end', gap: 6 },
+  cuentaOscura: {
+    color: MARCA.tinta,
+    fontSize: 12.5,
+    fontFamily: FUENTE_BODY_BOLD,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(11,29,69,0.12)',
+    overflow: 'hidden',
+  },
+  accionSecundaria: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, minHeight: 72 },
+  iconoSecundario: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(245,197,66,0.14)',
+  },
+  accionSecundariaTitulo: { color: TEXTO_PRIMARIO, fontSize: 17, fontFamily: FUENTE_BODY_BOLD },
+  accionSecundariaTexto: { color: NEUTRAL_400, fontSize: 13.5, fontFamily: FUENTE_BODY },
+  cuentaClara: {
+    color: MARCA.oro,
+    fontSize: 12.5,
+    fontFamily: FUENTE_BODY_BOLD,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: 'rgba(245,197,66,0.12)',
+    overflow: 'hidden',
+  },
 
   tarjeta: {
     gap: 12,
@@ -766,59 +801,14 @@ const estilos = StyleSheet.create({
   },
   avisoSinConexionTexto: { flex: 1, color: '#fca5a5', fontSize: 14, fontFamily: FUENTE_BODY },
 
-  // Consejo: franja dorada a la izquierda para distinguirlo del resto.
-  consejoTarjeta: { borderLeftWidth: 4, borderLeftColor: MARCA.oro, gap: 8, padding: 12, borderRadius: 16 },
-  consejoEncabezado: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  consejoIconoBombilla: {
-    width: 20,
-    height: 20,
-    borderRadius: 7,
-    backgroundColor: 'rgba(245,197,66,0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  consejoEtiqueta: { color: MARCA.oro, fontSize: 12, fontFamily: FUENTE_BODY_SEMI, textTransform: 'uppercase', letterSpacing: 0.6 },
-  chipArea: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  chipAreaTexto: { fontSize: 12.5, fontFamily: FUENTE_BODY_SEMI },
-  consejoContador: { marginLeft: 'auto', color: NEUTRAL_400, fontSize: 13, fontFamily: FUENTE_BODY_SEMI },
+  consejo: { gap: 10, padding: 16 },
   // Alto minimo fijo: los consejos tienen largos distintos y sin esto la
   // tarjeta "saltaria" de alto en cada cambio.
-  consejoFila: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 60 },
-  consejoIcono: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  consejoTexto: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 14, fontFamily: FUENTE_BODY, lineHeight: 20 },
-  barraFondo: { height: 3, borderRadius: 2, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.08)' },
-  barraRelleno: { height: 3, borderRadius: 2 },
-
-  sesion: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
-  sesionEtiqueta: {
-    color: NEUTRAL_400,
-    fontSize: 11.5,
-    fontFamily: FUENTE_BODY_BOLD,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-  },
-  sesionNombre: { color: TEXTO_PRIMARIO, fontSize: 15.5, fontFamily: FUENTE_BODY_SEMI },
-  // Rojo suave: se distingue sin gritar; toda la pastilla se puede tocar.
-  botonCerrarSesion: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    backgroundColor: 'rgba(248,113,113,0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(248,113,113,0.4)',
-  },
-  botonCerrarSesionTexto: { color: '#fca5a5', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
+  consejoFila: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 62 },
+  consejoIcono: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  consejoTexto: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 15, fontFamily: FUENTE_BODY, lineHeight: 21 },
+  consejoPie: { flexDirection: 'row', justifyContent: 'space-between', paddingLeft: 52 },
+  consejoPieTexto: { color: NEUTRAL_400, fontSize: 12.5, fontFamily: FUENTE_BODY_SEMI },
 
   soporte: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
   soporteIcono: {
@@ -840,8 +830,5 @@ const estilos = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  pie: { alignItems: 'center', gap: 6, paddingTop: 8 },
-  pieIndicacion: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  pieIndicacionTexto: { color: NEUTRAL_400, fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
-  version: { color: NEUTRAL_400, fontSize: 12.5, fontFamily: FUENTE_BODY },
+  version: { color: NEUTRAL_400, fontSize: 12.5, fontFamily: FUENTE_BODY, textAlign: 'center', paddingTop: 4 },
 });
