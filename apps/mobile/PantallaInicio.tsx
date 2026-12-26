@@ -538,23 +538,20 @@ export default function PantallaInicio() {
 
         <ConsejoDelDia />
 
-        <Pressable
-          onPress={abrirWhatsapp}
-          accessibilityRole="button"
-          accessibilityLabel="¿Algo no funciona? Escríbele a soporte por WhatsApp"
-          style={({ pressed }) => [estilos.tarjeta, estilos.soporte, pressed && estilos.presionado]}
-        >
-          <Ionicons name="logo-whatsapp" size={22} color="#25d366" />
-          <View style={{ flex: 1 }}>
-            <Text style={estilos.soporteTitulo}>¿Algo no funciona?</Text>
-            <Text style={estilos.soporteTexto}>
-              Escríbele a {SOPORTE.nombre} · {SOPORTE.telefonoVisible}
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={NEUTRAL_400} />
-        </Pressable>
-
-        <Text style={estilos.version}>{textoActualizacion()}</Text>
+        {/* Pie discreto: soporte por WhatsApp y version instalada. */}
+        <View style={estilos.pie}>
+          <Pressable
+            onPress={abrirWhatsapp}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`¿Algo no funciona? Escríbele a ${SOPORTE.nombre} por WhatsApp`}
+            style={({ pressed }) => [estilos.enlaceSoporte, pressed && estilos.presionado]}
+          >
+            <Ionicons name="logo-whatsapp" size={16} color={NEUTRAL_400} />
+            <Text style={estilos.enlaceSoporteTexto}>¿Algo no funciona? Escríbenos</Text>
+          </Pressable>
+          <Text style={estilos.version}>{textoActualizacion()}</Text>
+        </View>
       </ScrollView>
     </View>
   );
@@ -689,9 +686,8 @@ const estilos = StyleSheet.create({
   consejoIcono: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   consejoTexto: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 14, fontFamily: FUENTE_BODY, lineHeight: 20 },
 
-  soporte: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
-  soporteTitulo: { color: TEXTO_PRIMARIO, fontSize: 15, fontFamily: FUENTE_BODY_SEMI },
-  soporteTexto: { color: NEUTRAL_400, fontSize: 13, fontFamily: FUENTE_BODY },
-
+  pie: { flexGrow: 1, justifyContent: 'flex-end', alignItems: 'center', gap: 4, paddingTop: 8 },
+  enlaceSoporte: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  enlaceSoporteTexto: { color: NEUTRAL_400, fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
   version: { color: NEUTRAL_400, fontSize: 12.5, fontFamily: FUENTE_BODY, textAlign: 'center' },
 });
