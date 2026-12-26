@@ -636,39 +636,34 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
         ) : null}
 
         <View style={styles.acciones}>
-          {/* Una sola accion principal grande: tomar la foto, o enviarla si
-              ya esta. El resto queda como botones chicos lado a lado. */}
-          {/* Una sola accion principal grande: tomar la foto, o enviarla si
-              ya esta. Dorado con degradado, icono en disco oscuro. */}
-          <Pressable
-            disabled={foto ? !puedeEnviar : cargando}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: foto ? !puedeEnviar : cargando, busy: cargando }}
-            onPress={foto ? enviar : tomarFoto}
-            style={({ pressed }) => [
-              estilosFoto.botonPrincipal,
-              (foto ? !puedeEnviar : cargando) && estilosFoto.botonApagado,
-              pressed && estilosFoto.botonPresionado,
-            ]}
-          >
-            <LinearGradient colors={DEGRADADO_ACENTO} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-            <View style={estilosFoto.discoBoton}>
-              {cargando ? (
-                <ActivityIndicator color={ACENTO} size="small" />
-              ) : (
-                <Ionicons name={foto ? 'send' : 'camera'} size={20} color={ACENTO} />
-              )}
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={estilosFoto.botonPrincipalTexto}>
-                {foto ? (cargando ? 'Procesando…' : 'Enviar y procesar') : 'Tomar foto'}
-              </Text>
-              <Text style={estilosFoto.botonPrincipalSub}>
-                {foto ? `Se lee la ${esRemision ? 'remisión' : 'factura'} y sigues con cantidades` : 'Abre la cámara del celular'}
-              </Text>
-            </View>
-            {!cargando ? <Ionicons name="arrow-forward" size={22} color={TEXTO_SOBRE_ACENTO} /> : null}
-          </Pressable>
+          {/* Sin foto, la accion es el visor de arriba (todo el recuadro abre
+              la camara): no se repite con otro boton. Con foto, la accion
+              principal es enviarla. */}
+          {foto ? (
+            <Pressable
+              disabled={!puedeEnviar}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !puedeEnviar, busy: cargando }}
+              onPress={enviar}
+              style={({ pressed }) => [
+                estilosFoto.botonPrincipal,
+                !puedeEnviar && estilosFoto.botonApagado,
+                pressed && estilosFoto.botonPresionado,
+              ]}
+            >
+              <LinearGradient colors={DEGRADADO_ACENTO} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+              <View style={estilosFoto.discoBoton}>
+                {cargando ? <ActivityIndicator color={ACENTO} size="small" /> : <Ionicons name="send" size={20} color={ACENTO} />}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={estilosFoto.botonPrincipalTexto}>{cargando ? 'Procesando…' : 'Enviar y procesar'}</Text>
+                <Text style={estilosFoto.botonPrincipalSub}>
+                  Se lee la {esRemision ? 'remisión' : 'factura'} y sigues con cantidades
+                </Text>
+              </View>
+              {!cargando ? <Ionicons name="arrow-forward" size={22} color={TEXTO_SOBRE_ACENTO} /> : null}
+            </Pressable>
+          ) : null}
 
           <View style={estilosFoto.filaSecundaria}>
             <Pressable
