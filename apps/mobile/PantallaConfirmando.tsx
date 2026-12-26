@@ -37,12 +37,12 @@ import {
   type ResolucionDevolucion,
 } from './api';
 import EvitarTeclado from './EvitarTeclado';
+import { BotonPrincipalRegistro, EncabezadoRegistro, PasosRegistro } from './PasosRegistro';
 import { extraerNecesitaTrasladoConfirmar, mensajeError } from './errorMessages';
 import {
   comprimirParaEnvio,
   esBloqueado,
   formatearIdentificador,
-  HeaderEntrega,
   topeValor,
   useEntrega,
   valorTodoEntregado,
@@ -55,6 +55,7 @@ import {
   ESTADO_INFO,
   ESTILO_WEB_FIRMA,
   estilosFirma,
+  FUENTE_BODY,
   FUENTE_BODY_SEMI,
   FUENTE_DISPLAY,
   NEUTRAL_400,
@@ -253,26 +254,33 @@ function VisorFirma({
 // Boton-chip para las acciones secundarias de cada item (historial,
 // devolucion, nota) -- mismo onPress/condicion que antes, solo un area de
 // toque mas grande y clara que un Ionicons suelto.
+// Acciones secundarias del producto: icono + texto corto, para que no haya
+// que adivinar que hace cada icono.
 function BotonAccionItem({
   icono,
+  etiqueta,
   activo,
   onPress,
 }: {
   icono: keyof typeof Ionicons.glyphMap;
+  etiqueta: string;
   activo: boolean;
   onPress: () => void;
 }) {
   return (
     <Pressable
       onPress={onPress}
-      hitSlop={8}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityState={{ selected: activo }}
       style={({ pressed }) => [
         estilosItem.botonAccion,
         activo && estilosItem.botonAccionActivo,
         pressed && { opacity: 0.7 },
       ]}
     >
-      <Ionicons name={icono} size={18} color={activo ? ACENTO : NEUTRAL_400} />
+      <Ionicons name={icono} size={16} color={activo ? ACENTO : NEUTRAL_400} />
+      <Text style={[estilosItem.botonAccionTexto, activo && { color: ACENTO }]}>{etiqueta}</Text>
     </Pressable>
   );
 }
@@ -937,9 +945,15 @@ export default function PantallaConfirmando({ navigation }: Props) {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <HeaderEntrega />
+          <EncabezadoRegistro
+            titulo={esRemision ? 'Confirmar remisión' : 'Confirmar cantidades'}
+            onVolver={cancelarConfirmacion}
+            volverDeshabilitado={cargando}
+          />
+          <PasosRegistro actual={2} />
 
           <View style={[styles.tarjeta, estilosDoc.tarjeta]}>
+            {/* El numero del documento es lo primero que se busca: va grande. */}
             <View style={estilosDoc.encabezado}>
               <View style={estilosDoc.iconoDocumento}>
                 <Ionicons
@@ -948,35 +962,38 @@ export default function PantallaConfirmando({ navigation }: Props) {
                   color={ACENTO}
                 />
               </View>
-              <View style={{ flex: 1, gap: 3 }}>
-                <View style={estilosDoc.badges}>
-                  {documentoIdentificado ? (
-                    <Text style={styles.badgeIdentificador}>
-                      {formatearIdentificador(documentoIdentificado.tipo, documentoIdentificado.indicativo_numero)}
-                    </Text>
-                  ) : null}
-                  {estadoFinal ? (
-                    <View style={[estilosDoc.pill, { backgroundColor: ESTADO_INFO[estadoFinal].fondo }]}>
-                      <Ionicons name={ESTADO_INFO[estadoFinal].icono} size={11} color={ESTADO_INFO[estadoFinal].color} />
-                      <Text style={[estilosDoc.pillTexto, { color: ESTADO_INFO[estadoFinal].color }]}>
-                        {ESTADO_INFO[estadoFinal].texto}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {esFaia ? (
-                    <View style={[estilosDoc.pill, { backgroundColor: 'rgba(245,197,66,0.14)' }]}>
-                      <Text style={[estilosDoc.pillTexto, { color: ACENTO }]}>FAIA</Text>
-                    </View>
-                  ) : null}
-                </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={estilosDoc.numero} numberOfLines={1} adjustsFontSizeToFit>
+                  {documentoIdentificado
+                    ? formatearIdentificador(documentoIdentificado.tipo, documentoIdentificado.indicativo_numero) ??
+                      documentoIdentificado.tipo
+                    : 'Documento'}
+                </Text>
                 <Text style={estilosDoc.titulo}>
                   {situacion === 'nueva' ? 'Documento nuevo' : 'Ya estaba registrado'}
                 </Text>
               </View>
             </View>
-            <Text style={styles.previewSubtexto}>
+            {estadoFinal || esFaia ? (
+              <View style={estilosDoc.badges}>
+                {estadoFinal ? (
+                  <View style={[estilosDoc.pill, { backgroundColor: ESTADO_INFO[estadoFinal].fondo }]}>
+                    <Ionicons name={ESTADO_INFO[estadoFinal].icono} size={13} color={ESTADO_INFO[estadoFinal].color} />
+                    <Text style={[estilosDoc.pillTexto, { color: ESTADO_INFO[estadoFinal].color }]}>
+                      {ESTADO_INFO[estadoFinal].texto}
+                    </Text>
+                  </View>
+                ) : null}
+                {esFaia ? (
+                  <View style={[estilosDoc.pill, { backgroundColor: 'rgba(245,197,66,0.14)' }]}>
+                    <Text style={[estilosDoc.pillTexto, { color: ACENTO }]}>FAIA</Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+            <Text style={estilosDoc.explicacion}>
               {situacion === 'nueva'
-                ? 'Es la primera vez que se procesa -- carga cuánto quedó pendiente de cada producto.'
+                ? 'Es la primera vez que se procesa. Indica cuánto quedó pendiente de cada producto.'
                 : documentoCompleto
                   ? 'Ya se entregó todo lo de este documento.'
                   : 'Este documento ya existía y todavía le queda algo pendiente. Carga cuánto entregaste hoy de cada producto.'}
@@ -995,7 +1012,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
                 color={notaGeneral.trim() ? ACENTO : NEUTRAL_400}
               />
               <Text style={[styles.notaPreview, estilosDoc.notaGeneralTexto]} numberOfLines={2}>
-                {notaGeneral.trim() ? notaGeneral : 'Sin nota general todavía -- toca para agregar una.'}
+                {notaGeneral.trim() ? notaGeneral : 'Agregar nota general (opcional)'}
               </Text>
               <Ionicons name="chevron-forward" size={16} color={NEUTRAL_500} />
             </Pressable>
@@ -1121,10 +1138,11 @@ export default function PantallaConfirmando({ navigation }: Props) {
 
                 {/* Acciones secundarias del item, separadas del lapiz de
                     arriba (edita el nombre, esta fila no toca el nombre). */}
-                <View style={styles.filaAccionesItem}>
+                <View style={estilosItem.filaAcciones}>
                   {puedeVerHistorial ? (
                     <BotonAccionItem
                       icono={historialAbierto ? 'time' : 'time-outline'}
+                      etiqueta="Historial"
                       activo={historialAbierto}
                       onPress={() => alternarHistorial(item.id)}
                     />
@@ -1132,6 +1150,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
                   {puedeDevolver ? (
                     <BotonAccionItem
                       icono="arrow-undo-outline"
+                      etiqueta="Devolución"
                       activo={devolucionAbierta}
                       onPress={() => alternarDevolucion(item.id)}
                     />
@@ -1139,12 +1158,14 @@ export default function PantallaConfirmando({ navigation }: Props) {
                   {puedeNoEntregar ? (
                     <BotonAccionItem
                       icono="remove-circle-outline"
+                      etiqueta="No se entrega"
                       activo={noEntregadoAbierto}
                       onPress={() => alternarNoEntregado(item.id)}
                     />
                   ) : null}
                   <BotonAccionItem
                     icono={item.nota.trim() ? 'document-text' : 'document-text-outline'}
+                    etiqueta="Nota"
                     activo={!!item.nota.trim() || notaAbierta}
                     onPress={() => alternarNota(item.id)}
                   />
@@ -1365,68 +1386,35 @@ export default function PantallaConfirmando({ navigation }: Props) {
                   </View>
                 ) : null}
 
-                {/* La cantidad leida es solo informativa: no se edita a mano. */}
-                {situacion === 'nueva' ? (
-                  <Text style={styles.previewSubtexto}>Cantidad leída: {item.cantidad_entregada}</Text>
-                ) : (
-                  <Text style={styles.previewSubtexto}>Pendiente actual: {item.cantidad_pendiente}</Text>
-                )}
-
-                {bloqueado || enNoAcreditado ? null : (
-                  <Pressable
-                    onPress={() => alternarTodoEntregado(item)}
-                    hitSlop={8}
-                    style={[styles.checkboxFila, estilosItem.checkboxFila, marcadoTodoEntregado && estilosItem.checkboxFilaMarcada]}
-                  >
-                    <View style={[styles.checkboxCaja, marcadoTodoEntregado && styles.checkboxCajaMarcada]}>
-                      {marcadoTodoEntregado ? <Ionicons name="checkmark" size={16} color={TEXTO_SOBRE_ACENTO} /> : null}
-                    </View>
-                    <Text style={[styles.checkboxTexto, marcadoTodoEntregado && estilosItem.checkboxTextoMarcado]}>
+                {/* Cantidad: el dato que se confirma. La referencia (leida o
+                    pendiente) es solo informativa, no se edita a mano. */}
+                <View style={estilosItem.cantidadFila}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={estilosItem.cantidadEtiqueta}>
+                      {situacion === 'nueva' ? 'Cantidad pendiente' : 'Entregado hoy'}
+                    </Text>
+                    <Text style={estilosItem.cantidadReferencia}>
                       {situacion === 'nueva'
-                        ? 'Todo entregado (nada pendiente)'
-                        : 'Entregué todo lo que quedaba pendiente'}
+                        ? `Leída en la factura: ${item.cantidad_entregada}`
+                        : `Pendiente: ${item.cantidad_pendiente}`}
                     </Text>
-                  </Pressable>
-                )}
-
-                {bloqueado || !esRemision ? null : (
-                  <Pressable
-                    onPress={() => alternarOtraBodega(item)}
-                    hitSlop={8}
-                    style={[styles.checkboxFila, estilosItem.checkboxFila, enOtraBodega && estilosItem.checkboxFilaMarcada]}
-                  >
-                    <View style={[styles.checkboxCaja, enOtraBodega && styles.checkboxCajaMarcada]}>
-                      {enOtraBodega ? <Ionicons name="checkmark" size={16} color={TEXTO_SOBRE_ACENTO} /> : null}
-                    </View>
-                    <Text style={[styles.checkboxTexto, enOtraBodega && estilosItem.checkboxTextoMarcado]}>
-                      Entregado en otra bodega
-                    </Text>
-                  </Pressable>
-                )}
-                {enOtraBodega ? (
-                  <View style={styles.filaConIcono}>
-                    <Ionicons name="information-circle-outline" size={13} color={NEUTRAL_500} />
-                    <Text style={styles.previewSubtexto}>No se registra como entrega de esta bodega.</Text>
                   </View>
-                ) : null}
-
-                <Text style={styles.etiquetaSeccion}>
-                  {situacion === 'nueva' ? 'Cantidad pendiente' : 'Entregado hoy'}
-                </Text>
-                <TextInput
-                  value={item.valor}
-                  onChangeText={(valor) => actualizarValorItem(item.id, valor)}
-                  keyboardType="number-pad"
-                  placeholder="0"
-                  placeholderTextColor={NEUTRAL_500}
-                  editable={!bloqueado && !marcadoTodoEntregado && !enNoAcreditado}
-                  style={[
-                    styles.inputCantidad,
-                    estilosItem.inputCantidad,
-                    (bloqueado || marcadoTodoEntregado || enNoAcreditado) && styles.inputCantidadBloqueado,
-                    excedeTope && styles.inputCantidadError,
-                  ]}
-                />
+                  <TextInput
+                    value={item.valor}
+                    onChangeText={(valor) => actualizarValorItem(item.id, valor)}
+                    keyboardType="number-pad"
+                    placeholder="0"
+                    placeholderTextColor={NEUTRAL_500}
+                    editable={!bloqueado && !marcadoTodoEntregado && !enNoAcreditado}
+                    accessibilityLabel={situacion === 'nueva' ? 'Cantidad pendiente' : 'Entregado hoy'}
+                    style={[
+                      styles.inputCantidad,
+                      estilosItem.inputCantidad,
+                      (bloqueado || marcadoTodoEntregado || enNoAcreditado) && styles.inputCantidadBloqueado,
+                      excedeTope && styles.inputCantidadError,
+                    ]}
+                  />
+                </View>
                 {bloqueado && situacion === 'actualizable' && (item.entregado_en_punto_venta || item.entregado_en_otra_bodega || item.entregado_por_nombre) ? (
                   <View style={styles.filaConIcono}>
                     <Ionicons
@@ -1475,6 +1463,44 @@ export default function PantallaConfirmando({ navigation }: Props) {
                     </Text>
                   </View>
                 ) : null}
+                {bloqueado || enNoAcreditado ? null : (
+                  <Pressable
+                    onPress={() => alternarTodoEntregado(item)}
+                    hitSlop={8}
+                    style={[styles.checkboxFila, estilosItem.checkboxFila, marcadoTodoEntregado && estilosItem.checkboxFilaMarcada]}
+                  >
+                    <View style={[styles.checkboxCaja, marcadoTodoEntregado && styles.checkboxCajaMarcada]}>
+                      {marcadoTodoEntregado ? <Ionicons name="checkmark" size={16} color={TEXTO_SOBRE_ACENTO} /> : null}
+                    </View>
+                    <Text style={[styles.checkboxTexto, marcadoTodoEntregado && estilosItem.checkboxTextoMarcado]}>
+                      {situacion === 'nueva'
+                        ? 'Todo entregado (nada pendiente)'
+                        : 'Entregué todo lo que quedaba pendiente'}
+                    </Text>
+                  </Pressable>
+                )}
+
+                {bloqueado || !esRemision ? null : (
+                  <Pressable
+                    onPress={() => alternarOtraBodega(item)}
+                    hitSlop={8}
+                    style={[styles.checkboxFila, estilosItem.checkboxFila, enOtraBodega && estilosItem.checkboxFilaMarcada]}
+                  >
+                    <View style={[styles.checkboxCaja, enOtraBodega && styles.checkboxCajaMarcada]}>
+                      {enOtraBodega ? <Ionicons name="checkmark" size={16} color={TEXTO_SOBRE_ACENTO} /> : null}
+                    </View>
+                    <Text style={[styles.checkboxTexto, enOtraBodega && estilosItem.checkboxTextoMarcado]}>
+                      Entregado en otra bodega
+                    </Text>
+                  </Pressable>
+                )}
+                {enOtraBodega ? (
+                  <View style={styles.filaConIcono}>
+                    <Ionicons name="information-circle-outline" size={13} color={NEUTRAL_500} />
+                    <Text style={styles.previewSubtexto}>No se registra como entrega de esta bodega.</Text>
+                  </View>
+                ) : null}
+
               </View>
             );
           })}
@@ -1621,40 +1647,25 @@ export default function PantallaConfirmando({ navigation }: Props) {
 
           <View style={styles.acciones}>
             {itemsAEnviar.length === 0 && !notaGeneralCambio ? null : itemsConCambioCantidad.length === 0 ? (
-              <Pressable
-                disabled={cargando}
-                style={({ pressed }) => [
-                  styles.boton,
-                  styles.botonPrimario,
-                  estilosDoc.botonPrincipal,
-                  pressed && styles.botonPresionado,
-                ]}
+              <BotonPrincipalRegistro
+                icono="document-text"
+                texto={cargando ? 'Guardando…' : 'Guardar nota'}
+                subtexto="No cambia ninguna cantidad"
                 onPress={() => confirmar()}
-              >
-                <ContenidoBoton color={TEXTO_SOBRE_ACENTO} icono="document-text-outline" texto={cargando ? 'Guardando...' : 'Guardar nota'} />
-              </Pressable>
+                deshabilitado={cargando}
+                cargando={cargando}
+              />
             ) : (
               // Firma obligatoria siempre que se toquen cantidades -- parcial o
-              // completa, sin una opcion aparte de confirmar sin firmar (antes
-              // la entrega parcial ofrecia "Confirmar cantidades" sin firma mas
-              // un boton "Firmar" separado).
-              <Pressable
-                disabled={!puedeConfirmar}
-                style={({ pressed }) => [
-                  styles.boton,
-                  styles.botonPrimario,
-                  estilosDoc.botonPrincipal,
-                  !puedeConfirmar && styles.botonDeshabilitado,
-                  pressed && puedeConfirmar && styles.botonPresionado,
-                ]}
+              // completa, sin una opcion aparte de confirmar sin firmar.
+              <BotonPrincipalRegistro
+                icono="create"
+                texto={cargando ? 'Guardando…' : 'Firmar y confirmar'}
+                subtexto="Quien recibe firma en la pantalla"
                 onPress={() => setMostrandoDatosRetira(true)}
-              >
-                <ContenidoBoton
-                  color={TEXTO_SOBRE_ACENTO}
-                  icono="create-outline"
-                  texto={cargando ? 'Guardando...' : 'Firmar y confirmar entrega'}
-                />
-              </Pressable>
+                deshabilitado={!puedeConfirmar}
+                cargando={cargando}
+              />
             )}
             <Pressable
               disabled={cargando}
@@ -1909,8 +1920,10 @@ const estilosDoc = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: 8,
   },
-  pillTexto: { fontSize: 11, fontFamily: FUENTE_BODY_SEMI },
-  titulo: { color: TEXTO_PRIMARIO, fontSize: 16, fontFamily: FUENTE_DISPLAY },
+  pillTexto: { fontSize: 12.5, fontFamily: FUENTE_BODY_SEMI },
+  numero: { color: TEXTO_PRIMARIO, fontSize: 24, fontFamily: FUENTE_DISPLAY, lineHeight: 29 },
+  titulo: { color: 'rgba(245,243,239,0.75)', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
+  explicacion: { color: 'rgba(245,243,239,0.78)', fontSize: 14, fontFamily: FUENTE_BODY, lineHeight: 20 },
   notaGeneralFila: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1950,14 +1963,29 @@ const estilosItem = StyleSheet.create({
   tarjeta: { borderWidth: 1.5 },
   tarjetaCompleta: { borderColor: 'rgba(52,211,153,0.35)' },
   tarjetaError: { borderColor: 'rgba(248,113,113,0.45)' },
+  filaAcciones: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   botonAccion: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    minHeight: 40,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    borderRadius: 20,
     backgroundColor: NEUTRAL_800,
   },
+  botonAccionTexto: { color: NEUTRAL_400, fontSize: 13, fontFamily: FUENTE_BODY_SEMI },
+  cantidadFila: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: 'rgba(245,197,66,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(245,197,66,0.18)',
+  },
+  cantidadEtiqueta: { color: TEXTO_PRIMARIO, fontSize: 15, fontFamily: FUENTE_BODY_SEMI },
+  cantidadReferencia: { color: 'rgba(245,243,239,0.7)', fontSize: 13, fontFamily: FUENTE_BODY },
   botonAccionActivo: { backgroundColor: 'rgba(245,197,66,0.14)' },
   checkboxFila: {
     padding: 10,
@@ -1966,5 +1994,5 @@ const estilosItem = StyleSheet.create({
   },
   checkboxFilaMarcada: { backgroundColor: 'rgba(52,211,153,0.12)' },
   checkboxTextoMarcado: { color: '#34d399' },
-  inputCantidad: { paddingVertical: 14 },
+  inputCantidad: { width: 104, paddingVertical: 12, fontSize: 24, textAlign: 'center', fontFamily: FUENTE_DISPLAY },
 });

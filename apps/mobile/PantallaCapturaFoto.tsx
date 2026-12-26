@@ -7,7 +7,6 @@ import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Tex
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { LinearGradient } from 'expo-linear-gradient';
 // manipulateAsync es la API "legacy" de este paquete (SDK 57 la reemplazo por
 // una API contextual/orientada a objetos, ver ImageManipulator.manipulate) --
 // se usa igual aca por ser mas simple para un solo rotate() puntual, sin
@@ -43,7 +42,7 @@ import {
   TEXTO_SOBRE_ACENTO,
 } from './tema';
 import type { DespachosStackParamList } from './Navegacion';
-import { DEGRADADO_ACENTO } from './vidrio';
+import { BotonPrincipalRegistro, EncabezadoRegistro, PasosRegistro } from './PasosRegistro';
 
 type Props = NativeStackScreenProps<DespachosStackParamList, 'Captura'>;
 
@@ -528,45 +527,8 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {/* Encabezado propio de Captura: titulo de la tarea, quien y donde
-            (Salir vive en Inicio), y los pasos del registro. */}
-        <View style={estilosFoto.encabezado}>
-          <Text style={estilosFoto.titulo} accessibilityRole="header">
-            {esRemision ? 'Registrar remisión' : 'Registrar despacho'}
-          </Text>
-          {empleado && sede ? (
-            <View style={estilosFoto.identidad}>
-              <Ionicons name="location" size={14} color={ACENTO} />
-              <Text style={estilosFoto.identidadTexto} numberOfLines={1}>
-                {empleado.nombre} · {sede.nombre}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-
-        <View style={estilosFoto.pasos} accessibilityLabel={`Paso 1 de 3: foto${foto ? ' lista' : ''}. Luego cantidades y listo.`}>
-          {[
-            { n: 1, texto: 'Foto' },
-            { n: 2, texto: 'Cantidades' },
-            { n: 3, texto: 'Listo' },
-          ].map((paso, i) => {
-            const actual = paso.n === 1;
-            const hecho = paso.n === 1 && !!foto;
-            return (
-              <View key={paso.n} style={[estilosFoto.paso, i > 0 && estilosFoto.pasoConLinea]}>
-                {i > 0 ? <View style={estilosFoto.pasoLinea} /> : null}
-                <View style={[estilosFoto.pasoNumero, actual && estilosFoto.pasoNumeroActual, hecho && estilosFoto.pasoNumeroHecho]}>
-                  {hecho ? (
-                    <Ionicons name="checkmark" size={14} color="#fff" />
-                  ) : (
-                    <Text style={[estilosFoto.pasoNumeroTexto, actual && estilosFoto.pasoNumeroTextoActual]}>{paso.n}</Text>
-                  )}
-                </View>
-                <Text style={[estilosFoto.pasoTexto, actual && estilosFoto.pasoTextoActual]}>{paso.texto}</Text>
-              </View>
-            );
-          })}
-        </View>
+        <EncabezadoRegistro titulo={esRemision ? 'Registrar remisión' : 'Registrar despacho'} />
+        <PasosRegistro actual={1} actualHecho={!!foto} />
 
         <View style={estilosFoto.marcoFoto}>
           {documentoIdentificado ? (
@@ -640,29 +602,14 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
               la camara): no se repite con otro boton. Con foto, la accion
               principal es enviarla. */}
           {foto ? (
-            <Pressable
-              disabled={!puedeEnviar}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: !puedeEnviar, busy: cargando }}
+            <BotonPrincipalRegistro
+              icono="send"
+              texto={cargando ? 'Procesando…' : 'Enviar y procesar'}
+              subtexto={`Se lee la ${esRemision ? 'remisión' : 'factura'} y sigues con cantidades`}
               onPress={enviar}
-              style={({ pressed }) => [
-                estilosFoto.botonPrincipal,
-                !puedeEnviar && estilosFoto.botonApagado,
-                pressed && estilosFoto.botonPresionado,
-              ]}
-            >
-              <LinearGradient colors={DEGRADADO_ACENTO} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-              <View style={estilosFoto.discoBoton}>
-                {cargando ? <ActivityIndicator color={ACENTO} size="small" /> : <Ionicons name="send" size={20} color={ACENTO} />}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={estilosFoto.botonPrincipalTexto}>{cargando ? 'Procesando…' : 'Enviar y procesar'}</Text>
-                <Text style={estilosFoto.botonPrincipalSub}>
-                  Se lee la {esRemision ? 'remisión' : 'factura'} y sigues con cantidades
-                </Text>
-              </View>
-              {!cargando ? <Ionicons name="arrow-forward" size={22} color={TEXTO_SOBRE_ACENTO} /> : null}
-            </Pressable>
+              deshabilitado={!puedeEnviar}
+              cargando={cargando}
+            />
           ) : null}
 
           <View style={estilosFoto.filaSecundaria}>
@@ -701,32 +648,7 @@ export default function PantallaCapturaFoto({ navigation }: Props) {
 const ESQUINA = 26;
 
 const estilosFoto = StyleSheet.create({
-  encabezado: { gap: 6 },
-  titulo: { color: TEXTO_PRIMARIO, fontSize: 26, fontFamily: FUENTE_DISPLAY, lineHeight: 31 },
-  identidad: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  identidadTexto: { flexShrink: 1, color: 'rgba(245,243,239,0.75)', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
 
-  // Pasos del registro: 1 Foto, 2 Cantidades, 3 Listo.
-  pasos: { flexDirection: 'row', alignItems: 'center' },
-  paso: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  // Pasos 2 y 3 crecen: la linea que los une rellena el espacio parejo.
-  pasoConLinea: { flex: 1 },
-  pasoLinea: { flex: 1, height: 1.5, backgroundColor: NEUTRAL_700, marginHorizontal: 6 },
-  pasoNumero: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: NEUTRAL_700,
-  },
-  pasoNumeroActual: { borderColor: ACENTO, backgroundColor: 'rgba(245,197,66,0.14)' },
-  pasoNumeroHecho: { borderColor: '#3d8e33', backgroundColor: '#3d8e33' },
-  pasoNumeroTexto: { color: NEUTRAL_400, fontSize: 12.5, fontFamily: FUENTE_BODY_SEMI },
-  pasoNumeroTextoActual: { color: ACENTO },
-  pasoTexto: { flexShrink: 1, color: NEUTRAL_400, fontSize: 13.5, fontFamily: FUENTE_BODY_SEMI },
-  pasoTextoActual: { color: TEXTO_PRIMARIO },
 
   marcoFoto: { gap: 10 },
   vacio: {
@@ -809,27 +731,6 @@ const estilosFoto = StyleSheet.create({
   },
   veloTexto: { color: TEXTO_PRIMARIO, fontSize: 15, fontFamily: FUENTE_BODY_SEMI, textAlign: 'center' },
   tarjetaTraslado: { borderColor: 'rgba(251,191,36,0.45)' },
-  botonPrincipal: {
-    minHeight: 72,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    overflow: 'hidden',
-  },
-  botonApagado: { opacity: 0.45 },
-  botonPresionado: { opacity: 0.85 },
-  discoBoton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: TEXTO_SOBRE_ACENTO,
-  },
-  botonPrincipalTexto: { color: TEXTO_SOBRE_ACENTO, fontSize: 19, fontFamily: FUENTE_DISPLAY, lineHeight: 24 },
-  botonPrincipalSub: { color: 'rgba(11,29,69,0.75)', fontSize: 13, fontFamily: FUENTE_BODY_SEMI },
   filaSecundaria: { flexDirection: 'row', gap: 10 },
   botonSecundario: {
     flex: 1,
