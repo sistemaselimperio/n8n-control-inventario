@@ -58,3 +58,17 @@ def test_borrados_no_entran_y_sin_referencias_no_lee(tmp_path, monkeypatch):
     assert ag.cargar_articulos(tmp_path, set(), t) == {}
     assert TablaArticulos.lecturas == 0
     assert ag.cargar_articulos(tmp_path, {"B2"}, t) == {}
+
+
+def test_carpeta_base_es_la_del_script_si_tiene_config(tmp_path):
+    (tmp_path / "config.json").write_text("{}", encoding="utf-8")
+    assert ag.carpeta_base(tmp_path / "agente_entregas.py", {}) == tmp_path
+
+
+def test_carpeta_base_variable_de_entorno_gana(tmp_path):
+    (tmp_path / "config.json").write_text("{}", encoding="utf-8")
+    assert ag.carpeta_base(tmp_path / "agente_entregas.py", {"ENTREGAS_AGENTE_DIR": "D:/otra"}) == Path("D:/otra")
+
+
+def test_carpeta_base_sin_config_usa_la_del_usuario(tmp_path):
+    assert ag.carpeta_base(tmp_path / "agente_entregas.py", {}) == Path.home() / ".syscafe" / "entregas"

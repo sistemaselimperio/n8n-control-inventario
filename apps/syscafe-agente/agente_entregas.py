@@ -33,7 +33,17 @@ import urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-BASE = Path(os.environ.get("ENTREGAS_AGENTE_DIR") or Path.home() / ".syscafe" / "entregas")
+def carpeta_base(script: Path, entorno) -> Path:
+    """Carpeta de config/estado/log: ENTREGAS_AGENTE_DIR si existe; si no, la del propio
+    script cuando tiene config.json al lado (instalacion en el servidor); si no, la del usuario."""
+    if entorno.get("ENTREGAS_AGENTE_DIR"):
+        return Path(entorno["ENTREGAS_AGENTE_DIR"])
+    if (script.parent / "config.json").exists():
+        return script.parent
+    return Path.home() / ".syscafe" / "entregas"
+
+
+BASE = carpeta_base(Path(__file__).resolve(), os.environ)
 RUTA_CONFIG = BASE / "config.json"
 RUTA_TOKEN = BASE / "token.txt"
 RUTA_ESTADO = BASE / "estado.json"
