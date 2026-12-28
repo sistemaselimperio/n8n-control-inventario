@@ -3,8 +3,11 @@
 Lee los archivos DBF de SysCafe en modo ESTRICTAMENTE de solo lectura (cada
 archivo se abre unicamente con "rb"; nunca se escribe, bloquea ni renombra nada
 dentro de la carpeta de SysCafe, y nunca se lista el directorio: los archivos
-se abren por nombre) y envia al backend las facturas nuevas que tengan
-productos de bodega, para que queden pre-creadas como entregas pendientes.
+se abren por nombre) y envia al backend todas las facturas nuevas de los tipos
+configurados, con todos sus productos, para que queden pre-creadas como entregas
+pendientes. Cada producto lleva `sugerido_bodega` (unidad de bodega o excepcion)
+y su `unidad`; el backend decide cuales cuentan como pendientes de bodega y los
+demas quedan como "otros productos" que el bodeguero puede registrar.
 
 Solo usa la biblioteca estandar. Cada lanzamiento del Programador de tareas (cada 1 minuto) revisa durante una
 ventana de ~50 s: cada 5 s mira solo el tamano de DOCUMENT.DBF y del IT del mes
@@ -143,8 +146,10 @@ def es_linea_inventario(reg: dict) -> bool:
 
 
 def armar_items(lineas: list[dict], articulos: dict, excepciones) -> list[dict]:
-    """Items de bodega de una factura. La salida viene como ARTCANT negativo: se
-    suma por referencia, se invierte el signo y solo se conservan cantidades > 0."""
+    """Todos los productos de una factura. La salida viene como ARTCANT negativo: se
+    suma por referencia, se invierte el signo y solo se conservan cantidades > 0.
+    `sugerido_bodega` aplica la regla de bodega (unidad o excepcion) y `unidad` va
+    aparte para que el backend pueda recalcular cuando cambien las excepciones."""
     totales: dict[str, float] = {}
     for reg in lineas:
         if not es_linea_inventario(reg):
@@ -153,18 +158,24 @@ def armar_items(lineas: list[dict], articulos: dict, excepciones) -> list[dict]:
         totales[ref] = totales.get(ref, 0.0) + float(reg.get("ARTCANT") or 0.0)
     items = []
     for ref, total in totales.items():
-        art = articulos.get(ref)
         cantidad = int(round(-total))
-        if not ref or art is None or cantidad <= 0:
+        if not ref or cantidad <= 0:
             continue
-        if not es_de_bodega(art.get("unidad", ""), ref, excepciones):
-            continue
-        items.append({"referencia": ref, "descripcion": (art.get("detalle") or "").strip(), "cantidad": cantidad})
+        art = articulos.get(ref) or {}
+        unidad = (art.get("unidad") or "").strip().upper()
+        items.append({
+            "referencia": ref,
+            "descripcion": (art.get("detalle") or "").strip() or ref,
+            "cantidad": cantidad,
+            "unidad": unidad,
+            "sugerido_bodega": es_de_bodega(unidad, ref, excepciones),
+        })
     return items
 
 
 def armar_facturas(pendientes: dict, lineas_por_clave: dict, articulos: dict, excepciones):
-    """(facturas listas para enviar, claves descartadas por no tener items de bodega)."""
+    """(facturas listas para enviar, claves descartadas por no tener ningun renglon
+    de inventario). Las facturas sin productos de bodega SI se envian."""
     facturas, descartadas = [], []
     for clave, p in pendientes.items():
         items = armar_items(lineas_por_clave.get(clave, []), articulos, excepciones)
@@ -455,7 +466,7 @@ def procesar_listos(estado: dict, contab: Path, api: str, token: str, excepcione
         listos, {k: p["lineas"] for k, p in listos.items()}, articulos, excepciones
     )
     for k in descartadas:
-        registrar(f"DESCARTADA sin productos de bodega {k}")
+        registrar(f"DESCARTADA sin renglones de inventario {k}")
         del estado["pendientes"][k]
     if not facturas:
         return False, False
@@ -538,7 +549,7 @@ def ejecutar(simular: bool):
         facturas, descartadas = armar_facturas(
             estado["pendientes"], {k: p["lineas"] for k, p in estado["pendientes"].items()}, articulos, excepciones
         )
-        print(json.dumps({"facturas": facturas, "sin_items_de_bodega": descartadas}, ensure_ascii=False, indent=1))
+        print(json.dumps({"facturas": facturas, "sin_renglones_de_inventario": descartadas}, ensure_ascii=False, indent=1))
         return
 
     correr_ventana(estado, contab, tipos, api, token, excepciones)

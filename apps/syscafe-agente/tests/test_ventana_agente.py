@@ -240,7 +240,7 @@ def test_factura_lista_se_envia_a_los_10_segundos_no_antes(entorno):
     assert len(con_facturas) == 1
     t, cuerpo = con_facturas[0]
     assert t == 10.0
-    assert cuerpo["facturas"][0]["items"] == [{"referencia": "A1", "descripcion": "ARROZ", "cantidad": 2}]
+    assert cuerpo["facturas"][0]["items"] == [{"referencia": "A1", "descripcion": "ARROZ", "cantidad": 2, "unidad": "BULTO", "sugerido_bodega": True}]
     assert "FEI-123" not in estado["pendientes"]
     assert len([c for _, c in entorno["posts"] if not c["facturas"]]) == 1  # un latido en el primer tick
 
@@ -283,11 +283,28 @@ def test_error_inesperado_se_propaga(entorno, monkeypatch):
         correr(entorno, estado_base())
 
 
-def test_factura_descartada_sin_productos_de_bodega_se_registra(entorno):
+def test_factura_sin_productos_de_bodega_se_envia_igual(entorno, monkeypatch):
     viejo = T0 - timedelta(seconds=30)
     estado = estado_base(**{"FEI-123": pendiente(ultimo_cambio=viejo, lineas=[linea("B2")])})
+    enviados = []
+
+    def captura(metodo, url, token, cuerpo=None):
+        enviados.append(cuerpo)
+        return 200, {}
+
+    monkeypatch.setattr(ag, "pedir", captura)
     correr(entorno, estado)
-    assert "DESCARTADA sin productos de bodega FEI-123" in entorno["logs"]
+    facturas = [f for c in enviados for f in c["facturas"]]
+    assert [(f["numero"], [i["sugerido_bodega"] for i in f["items"]]) for f in facturas] == [("123", [False])]
+    assert not any("DESCARTADA" in m for m in entorno["logs"])
+    assert "FEI-123" not in estado["pendientes"]
+
+
+def test_factura_sin_renglones_de_inventario_se_descarta_y_se_registra(entorno):
+    viejo = T0 - timedelta(seconds=30)
+    estado = estado_base(**{"FEI-123": pendiente(ultimo_cambio=viejo, lineas=[])})
+    correr(entorno, estado)
+    assert "DESCARTADA sin renglones de inventario FEI-123" in entorno["logs"]
     assert "FEI-123" not in estado["pendientes"]
     guardado = ag.cargar_json(ag.RUTA_ESTADO, None)
     assert guardado and "FEI-123" not in guardado["pendientes"]

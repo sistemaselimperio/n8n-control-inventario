@@ -1,7 +1,10 @@
 # Agente de entregas (SysCafé -> backend)
 
-Corre en el PC de la oficina. Lee SysCafé y envía al backend las facturas nuevas con **productos de bodega**
-para que queden pre-creadas como entregas pendientes; el bodeguero solo toma la foto y confirma cantidades.
+Corre en el PC de la oficina. Lee SysCafé y envía al backend **todas** las facturas nuevas de los tipos configurados,
+con todos sus productos, para que queden pre-creadas como entregas pendientes; el bodeguero solo toma la foto y confirma cantidades.
+Cada producto viaja con `unidad` y `sugerido_bodega` (unidad de bodega o excepción vigente). El backend decide cuáles cuentan como
+pendientes de bodega; los demás quedan como "otros productos" que el bodeguero puede registrar (y así el sistema aprende la excepción).
+Solo se envían facturas nuevas hacia adelante: no se reenvían las que antes se descartaban.
 
 ## Garantía de solo lectura
 
@@ -44,10 +47,10 @@ de `DOCUMENT` (omite borrados, anulados y tipos no configurados) y los renglones
 cambio de mes).
 
 Una factura se envía cuando lleva 10 s sin cambios (`ESPERA_COMPLETA_S`; se mide desde que se creó o recibió su último renglón,
-campo `ultimo_cambio` en `estado.json`), con las cantidades de bodega sumadas por referencia. Los envíos son de máximo 200
+campo `ultimo_cambio` en `estado.json`), con las cantidades sumadas por referencia. Los envíos son de máximo 200
 facturas. Se manda un latido (envío vacío) como máximo una vez por lanzamiento, y solo si en el primer ciclo no hubo envío.
-Las facturas sin productos de bodega se descartan y quedan en el log (`DESCARTADA sin productos de bodega FEI-123`), útil para
-detectar excepciones que falten. Ante error de red, 5xx, 401 o 503 las facturas se conservan y se reintentan; las que lleven
+Las facturas sin ningún renglón de inventario se descartan y quedan en el log (`DESCARTADA sin renglones de inventario FEI-123`);
+las que no tienen productos de bodega se envían igual (aparecen en el dashboard en "Sin productos de bodega"). Ante error de red, 5xx, 401 o 503 las facturas se conservan y se reintentan; las que lleven
 más de 3 días pendientes se descartan con una línea en el log. Si SysCafé no responde (VPN caída, `OSError`) se registra un aviso y
 la ventana termina; la siguiente corrida reintenta. `--simular` hace una sola pasada, sin ventana, sin enviar y sin guardar.
 
