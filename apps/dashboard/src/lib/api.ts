@@ -64,6 +64,9 @@ export interface ItemEntrega {
   cantidad_no_entregada?: number;
   // Remisiones: el item lo entrego otra bodega (no se acredita a esta).
   entregado_en_otra_bodega?: boolean;
+  // false = "otro producto" de una factura de SysCafe: no cuenta como pendiente
+  // ni bloquea el cierre. Ausente (datos viejos) se trata como true.
+  es_bodega?: boolean;
 }
 
 export interface Entrega {
@@ -687,6 +690,10 @@ export interface ExcepcionBodegaAdmin {
   descripcion: string;
   activo: boolean;
   creado_at: string | null;
+  // 'app' = la aprendio el sistema cuando un bodeguero registro el producto;
+  // 'creador' = se agrego desde /creador. creado_por: quien la creo.
+  origen?: "app" | "creador";
+  creado_por?: string | null;
 }
 
 export const fetchExcepcionesBodegaAdmin = () =>

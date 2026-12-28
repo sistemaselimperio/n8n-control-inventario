@@ -45,6 +45,7 @@ import {
 } from "@/components/ui";
 import {
   API_URL_HINT,
+  esSinBodega,
   estadoVisual,
   fechasCalendarioAISO,
   nombreBodeguero,
@@ -64,7 +65,7 @@ import { IndicadorSyscafe } from "@/components/entregas/IndicadorSyscafe";
 import { ModalDetalleEntrega } from "@/components/entregas/ModalDetalleEntrega";
 import { PorSedeHoy, ResumenHoy } from "@/components/entregas/ResumenHoy";
 
-const FILTROS_ESTADO: readonly FiltroEstado[] = ["todas", "revision", "pendiente", "procesada"];
+const FILTROS_ESTADO: readonly FiltroEstado[] = ["todas", "revision", "pendiente", "procesada", "sinbodega"];
 const FILTROS_FLUJO: readonly FiltroFlujo[] = ["todos", "despachos", "remisiones"];
 
 // Un valor desconocido en la URL cuenta como "sin filtro".
@@ -222,14 +223,18 @@ function EntregasContenido() {
 
   // Filtro por categoria (ver filtroEstado) -- se combina con AND junto al
   // buscador de texto libre, aplicado antes en el backend.
+  // Las facturas de SysCafe sin productos de bodega solo salen en su pestaña;
+  // en cuanto algo se registra (un item pasa a bodega) vuelven a la lista normal.
+  const entregasNormales = useMemo(() => entregasTabla?.filter((e) => !esSinBodega(e)), [entregasTabla]);
   const entregasPorEstado = useMemo(() => {
-    if (filtroEstado === "todas") return entregasTabla;
-    if (filtroEstado === "revision") return entregasTabla?.filter((e) => e.estado === "pendiente_revision");
+    if (filtroEstado === "sinbodega") return entregasTabla?.filter(esSinBodega);
+    if (filtroEstado === "todas") return entregasNormales;
+    if (filtroEstado === "revision") return entregasNormales?.filter((e) => e.estado === "pendiente_revision");
     if (filtroEstado === "pendiente") {
-      return entregasTabla?.filter((e) => tienePendiente(e) && e.estado !== "pendiente_revision");
+      return entregasNormales?.filter((e) => tienePendiente(e) && e.estado !== "pendiente_revision");
     }
-    return entregasTabla?.filter((e) => e.estado === "procesada" && !tienePendiente(e));
-  }, [entregasTabla, filtroEstado]);
+    return entregasNormales?.filter((e) => e.estado === "procesada" && !tienePendiente(e));
+  }, [entregasTabla, entregasNormales, filtroEstado]);
 
   // El texto libre ya se filtro en el backend (ver busquedaDebounced /
   // GET /entregas?busqueda=), asi que aca solo quedan filtroEstado (arriba) y
@@ -242,10 +247,12 @@ function EntregasContenido() {
 
   // Conteo de cada pestaña de estado, sobre lo cargado y con el flujo elegido.
   const conteoEstados = useMemo(() => {
-    const lista = (entregasTabla ?? []).filter(
+    const delFlujo = (entregasTabla ?? []).filter(
       (e) => filtroFlujo === "todos" || TIPOS_REMISION.includes(e.tipo.toUpperCase()) === (filtroFlujo === "remisiones"),
     );
+    const lista = delFlujo.filter((e) => !esSinBodega(e));
     return {
+      sinbodega: delFlujo.length - lista.length,
       todas: lista.length,
       revision: lista.filter((e) => e.estado === "pendiente_revision").length,
       pendiente: lista.filter((e) => tienePendiente(e) && e.estado !== "pendiente_revision").length,
@@ -259,12 +266,13 @@ function EntregasContenido() {
   const porRevisar = useMemo(
     () =>
       (entregasResumen ?? [])
-        .filter((e) => e.estado === "pendiente_revision")
+        .filter((e) => e.estado === "pendiente_revision" && !esSinBodega(e))
         .sort((a, b) => (a.capturado_at ?? "").localeCompare(b.capturado_at ?? "")),
     [entregasResumen],
   );
   const sinTerminar = useMemo(
-    () => (entregasResumen ?? []).filter((e) => tienePendiente(e) && e.estado !== "pendiente_revision").length,
+    () => (entregasResumen ?? []).filter((e) => !esSinBodega(e) && tienePendiente(e) && e.estado !== "pendiente_revision")
+        .length,
     [entregasResumen],
   );
   const hallazgo = (() => {
@@ -474,6 +482,7 @@ function EntregasContenido() {
               { valor: "revision" as const, texto: "En revisión", tono: "warn" as const, conteo: conteoEstados.revision },
               { valor: "pendiente" as const, texto: "Sin terminar", tono: "info" as const, conteo: conteoEstados.pendiente },
               { valor: "procesada" as const, texto: "Procesadas", tono: "ok" as const, conteo: conteoEstados.procesada },
+              { valor: "sinbodega" as const, texto: "Sin productos de bodega", conteo: conteoEstados.sinbodega },
             ]}
           />
         </div>

@@ -4,7 +4,7 @@
 
 // Filtros de /entregas que viven en la URL (?estado=...&flujo=...) y que
 // tambien fijan las tarjetas del resumen.
-export type FiltroEstado = "todas" | "revision" | "pendiente" | "procesada";
+export type FiltroEstado = "todas" | "revision" | "pendiente" | "procesada" | "sinbodega";
 export type FiltroFlujo = "todos" | "despachos" | "remisiones";
 
 import { mutate as mutateGlobal } from "swr";
@@ -18,8 +18,25 @@ export const TIPOS_DOCUMENTO: TipoDocumento[] = ["FEI", "FV1", "EDP", "EDV", "TB
 
 export const API_URL_HINT = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+// Los "otros productos" de una factura de SysCafe (es_bodega === false) no
+// cuentan como pendientes ni bloquean el cierre de la entrega.
+export const esDeBodega = (item: ItemEntrega) => item.es_bodega !== false;
+
+export function itemsDeBodega(entrega: Entrega): ItemEntrega[] {
+  return entrega.items.filter(esDeBodega);
+}
+
+// Factura de SysCafe sin ningun producto de bodega: va a su propia pestaña
+// y no entra en las listas ni en los KPIs normales.
+export function esSinBodega(entrega: Entrega): boolean {
+  return entrega.items.length > 0 && entrega.items.every((item) => !esDeBodega(item));
+}
+
 export function sumar(items: ItemEntrega[], campo: "cantidad_entregada" | "cantidad_pendiente") {
-  return items.reduce((total, item) => total + item[campo], 0);
+  return items.reduce(
+    (total, item) => total + (campo === "cantidad_pendiente" && !esDeBodega(item) ? 0 : item[campo]),
+    0,
+  );
 }
 
 export function esHoy(fechaIso: string | null | undefined): boolean {
@@ -28,7 +45,7 @@ export function esHoy(fechaIso: string | null | undefined): boolean {
 }
 
 export function tienePendiente(entrega: Entrega): boolean {
-  return entrega.items.some((item) => item.cantidad_pendiente > 0);
+  return entrega.items.some((item) => esDeBodega(item) && item.cantidad_pendiente > 0);
 }
 
 // "Sede " es solo una convencion humana al nombrar una sede (ver comentario
@@ -68,6 +85,9 @@ export function estadoVisual(entrega: Entrega): { etiqueta: string; tono: TonoPi
   }
   if (entrega.estado === "duplicado_bloqueado") {
     return { etiqueta: "Duplicado bloqueado", tono: "error" };
+  }
+  if (esSinBodega(entrega)) {
+    return { etiqueta: "Sin productos de bodega", tono: "neutro" };
   }
   if (tienePendiente(entrega)) {
     return { etiqueta: "Pendiente", tono: "warn" };

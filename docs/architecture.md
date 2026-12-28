@@ -163,7 +163,7 @@ Código: `app/routers/traslados.py` (`/traslados/...`), `app/services/traslados.
 
 Un agente local en el PC de la oficina (`apps/syscafe-agente/agente_entregas.py`, Programador de tareas cada minuto,
 solo biblioteca estándar) lee los DBF de SysCafé en **modo estrictamente de solo lectura** y envía las facturas
-nuevas (tipos configurables: FEI, FEV, EDP, FEG, RSF) que tengan productos de bodega a `POST /syscafe/facturas`
+nuevas (tipos configurables: FEI, FEV, EDP, FEG, RSF) **con todos sus productos** a `POST /syscafe/facturas`
 (header `X-Syscafe-Token`, `SYSCAFE_SYNC_TOKEN` en el backend; sin configurar, 503). Producto de bodega = unidad
 de `ARTICULO` en {BULTO, KILO, LIBRA, CUARTO, ROLLO, @RROBA} o referencia en `productos_bodega_excepciones`
 (`GET /syscafe/excepciones`). Las excepciones se administran desde `/creador` (pestaña "Excepciones de bodega"; endpoints
@@ -174,6 +174,29 @@ solo se desactivan, y cada cambio queda en `logs` como `admin_cambio`). El backe
 nunca pisa el avance del operador. Así la foto del bodeguero la encuentra como `actualizable`
 (`procesar_extraccion`). Cada envío (también vacío) actualiza el latido en `syscafe_sincronizacion`
 (`GET /syscafe/estado`, sin token). Evento de log: `entrega_sincronizada_syscafe`.
+
+**Productos "otros" y aprendizaje de excepciones** (`app/services/es_bodega.py`). Cada item enviado por el agente lleva
+`unidad` y `sugerido_bodega`. El backend guarda en `entrega_items` dos banderas: `bodega_por_unidad` (lo decide la unidad al
+crear: se usa `unidad`; sin ella, `sugerido_bodega`) y `es_bodega` = `bodega_por_unidad` OR referencia en una excepción
+activa OR `cantidad_entregada > 0`. Los items con `es_bodega = false` ("otros productos") **no cuentan como pendientes** ni
+bloquean el cierre: el contador de pendientes, `pendientes-syscafe`, el anti-duplicado (`procesar_extraccion`), el borrado
+total y la columna `cantidad_pendiente` del CSV solo consideran items de bodega. Una entrega con items de bodega todos en
+0 está completa aunque los otros queden intactos; una factura sin ningún item de bodega sigue "actualizable" (nunca
+duplicada) y en el dashboard sale en la pestaña "Sin productos de bodega" (fuera de las listas y KPIs normales); en la app
+móvil solo aparece al buscar por número (`sin_bodega: true`).
+
+- **Aprender**: al registrar una cantidad > 0 sobre un item `es_bodega = false` (`PATCH /entregas/{id}/items`, camino del
+  bodeguero; las correcciones del dashboard no aprenden), el item pasa a `es_bodega = true` (lo que falta queda pendiente:
+  4 de 10 entregados → 6 pendientes), su referencia se agrega a `productos_bodega_excepciones` (global; `origen = 'app'`,
+  `creado_por` = nombre del empleado, `creado_at`) y se recalcula la referencia en las demás entregas abiertas. Cantidad 0
+  o "no se entrega" no aprende. Queda el evento `excepcion_bodega_aprendida` en `logs`.
+- **Desaprender**: al crear, activar o desactivar una excepción desde `/creador` se recalcula `es_bodega` con la misma
+  regla: al desactivarla, los items de esa referencia vuelven a "otros" salvo los que ya tienen entregas registradas
+  (o cuya unidad ya es de bodega). El recálculo solo toca entregas abiertas (sin items de bodega, o con alguno pendiente);
+  las completas no se reabren.
+- Las excepciones creadas desde `/creador` tienen `origen = 'creador'`; la pantalla muestra origen, quién y cuándo.
+- Compatibilidad: un agente anterior (sin `unidad`/`sugerido_bodega`) sigue funcionando (todo lo que envía es de bodega) y
+  la app móvil anterior ignora `es_bodega` (los otros solo se ven si se actualiza la app).
 
 ## 4. Viabilidad y riesgos
 

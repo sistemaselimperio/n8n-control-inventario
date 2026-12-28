@@ -194,7 +194,7 @@ export function ModalDetalleEntrega({
   // Avance del documento: unidades entregadas sobre el total (entregadas +
   // pendientes + cerradas sin entregar).
   const totalEntregado = entrega.items.reduce((s, it) => s + it.cantidad_entregada, 0);
-  const totalPendiente = entrega.items.reduce((s, it) => s + it.cantidad_pendiente, 0);
+  const totalPendiente = entrega.items.reduce((s, it) => s + (it.es_bodega === false ? 0 : it.cantidad_pendiente), 0);
   const totalNoEntregado = entrega.items.reduce((s, it) => s + (it.cantidad_no_entregada ?? 0), 0);
   const totalUnidades = totalEntregado + totalPendiente + totalNoEntregado;
   const porcentaje = totalUnidades > 0 ? Math.round((totalEntregado / totalUnidades) * 100) : 0;
@@ -337,9 +337,12 @@ export function ModalDetalleEntrega({
                   <ul className="flex flex-col divide-y divide-line">
                     {entrega.items.map((item) => (
                       <li key={item.id} className="flex items-baseline justify-between gap-3 py-1.5 first:pt-0 last:pb-0">
-                        <span className="min-w-0 text-sm text-ink">{item.descripcion}</span>
+                        <span className={`min-w-0 text-sm ${item.es_bodega === false ? "text-muted" : "text-ink"}`}>
+                          {item.descripcion}
+                          {item.es_bodega === false ? <span className="ml-2 text-xs">(otro producto)</span> : null}
+                        </span>
                         <span className="flex shrink-0 items-baseline gap-2 text-xs">
-                          {item.cantidad_pendiente > 0 ? (
+                          {item.es_bodega !== false && item.cantidad_pendiente > 0 ? (
                             <span className="font-medium text-warn">Pendiente {item.cantidad_pendiente}</span>
                           ) : null}
                           {(item.cantidad_no_entregada ?? 0) > 0 ? (

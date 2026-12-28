@@ -7,6 +7,8 @@ import {
   esActorDashboard,
   esCorreccionAdmin,
   esHoy,
+  esSinBodega,
+  itemsDeBodega,
   estadoVisual,
   fechasCalendarioAISO,
   formatearFechaHora,
@@ -77,6 +79,29 @@ describe("calculos de entregas", () => {
     expect(tienePendiente(entrega({ items: [item({ cantidad_pendiente: 1 })] }))).toBe(true);
     expect(tienePendiente(entrega({ items: [item(), item()] }))).toBe(false);
     expect(tienePendiente(entrega({ items: [] }))).toBe(false);
+  });
+
+  it("los otros productos (es_bodega false) no cuentan como pendientes", () => {
+    const otro = item({ id: "o1", cantidad_pendiente: 7, es_bodega: false });
+    const bodega = item({ cantidad_pendiente: 0 });
+    expect(tienePendiente(entrega({ items: [bodega, otro] }))).toBe(false);
+    expect(sumar([bodega, otro], "cantidad_pendiente")).toBe(0);
+    expect(itemsDeBodega(entrega({ items: [bodega, otro] }))).toEqual([bodega]);
+  });
+
+  it("esSinBodega: tiene items y ninguno es de bodega", () => {
+    const otro = item({ es_bodega: false });
+    expect(esSinBodega(entrega({ items: [otro, otro] }))).toBe(true);
+    expect(esSinBodega(entrega({ items: [otro, item()] }))).toBe(false);
+    expect(esSinBodega(entrega({ items: [] }))).toBe(false);
+    expect(esSinBodega(entrega({ items: [item({ es_bodega: true })] }))).toBe(false);
+  });
+
+  it("estadoVisual de una factura sin productos de bodega", () => {
+    expect(estadoVisual(entrega({ items: [item({ cantidad_pendiente: 4, es_bodega: false })] }))).toEqual({
+      etiqueta: "Sin productos de bodega",
+      tono: "neutro",
+    });
   });
 
   it("nombreSedeCorto quita el prefijo Sede sin tocar otros nombres", () => {

@@ -90,7 +90,8 @@ export function FilaRevision({
   // Si no queda nada pendiente en ningun producto, no tiene sentido seguir
   // tocando tipo/indicativo — se bloquean. La cantidad pendiente de cada
   // item queda siempre editable, para poder deshacer un 0 puesto por error.
-  const sinPendiente = items.length > 0 && items.every((item) => item.cantidad_pendiente === 0);
+  const sinPendiente =
+    items.length > 0 && items.every((item) => item.es_bodega === false || item.cantidad_pendiente === 0);
 
   const actualizarItem = (id: string, cambios: Partial<ItemEntrega>) => {
     setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...cambios } : item)));

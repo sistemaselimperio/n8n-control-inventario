@@ -22,12 +22,14 @@ const excepcion = (parcial: Partial<ExcepcionBodegaAdmin>): ExcepcionBodegaAdmin
   descripcion: "Sal granulada",
   activo: true,
   creado_at: "2026-12-01T10:00:00Z",
+  origen: "creador",
+  creado_por: "ana",
   ...parcial,
 });
 
 const lista = [
   excepcion({}),
-  excepcion({ referencia: "XYZ9", descripcion: "", activo: false }),
+  excepcion({ referencia: "XYZ9", descripcion: "", activo: false, origen: "app", creado_por: "Luis Perez" }),
 ];
 
 const montar = () =>
@@ -49,6 +51,18 @@ beforeEach(() => {
 });
 
 describe("SeccionExcepcionesBodega", () => {
+  it("muestra el origen, quien la creo y la fecha de cada excepcion", async () => {
+    montar();
+    await screen.findByText("ABC123");
+    const a = within(fila("ABC123"));
+    expect(a.getByText("Creador")).toBeInTheDocument();
+    expect(a.getByText("ana")).toBeInTheDocument();
+    expect(a.getByText(/2026/)).toBeInTheDocument();
+    const b = within(fila("XYZ9"));
+    expect(b.getByText("Aprendida en la app")).toBeInTheDocument();
+    expect(b.getByText("Luis Perez")).toBeInTheDocument();
+  });
+
   it("muestra el titulo, la ayuda y las referencias con su estado", async () => {
     montar();
     await screen.findByText("ABC123");

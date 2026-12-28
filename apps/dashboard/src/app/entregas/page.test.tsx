@@ -67,6 +67,11 @@ const DATOS: Entrega[] = [
     items: [{ id: "i2", descripcion: "Aceite", cantidad_entregada: 2, cantidad_pendiente: 0 }],
   }),
   entrega({ id: "e3", indicativo_numero: "300", estado: "pendiente_revision" }),
+  entrega({
+    id: "e4",
+    indicativo_numero: "400",
+    items: [{ id: "i4", descripcion: "Jabon", cantidad_entregada: 0, cantidad_pendiente: 5, es_bodega: false }],
+  }),
 ];
 
 const montar = () =>
@@ -130,6 +135,26 @@ describe("pagina de entregas: filtros de la URL", () => {
     await waitFor(() => expect(within(tabla()).getByText("200")).toBeInTheDocument());
     expect(within(tabla()).queryByText("100")).toBeNull();
     expect(within(tabla()).queryByText("300")).toBeNull();
+  });
+
+  it("las facturas sin productos de bodega no salen en Todas ni en Sin terminar", async () => {
+    montar();
+    await waitFor(() => expect(within(tabla()).getByText("100")).toBeInTheDocument());
+    expect(within(tabla()).queryByText("400")).toBeNull();
+  });
+
+  it("?estado=sinbodega lista solo las facturas sin productos de bodega", async () => {
+    nav.params = new URLSearchParams("estado=sinbodega");
+    montar();
+    await waitFor(() => expect(within(tabla()).getByText("400")).toBeInTheDocument());
+    expect(within(tabla()).queryByText("100")).toBeNull();
+    expect(within(tabla()).queryByText("200")).toBeNull();
+  });
+
+  it("la pestaña Sin productos de bodega muestra su conteo", async () => {
+    montar();
+    const pestana = await screen.findByRole("button", { name: /Sin productos de bodega/ });
+    expect(pestana).toHaveTextContent("1");
   });
 
   it("?flujo=remisiones deja solo RM3/RM2/RSF", async () => {

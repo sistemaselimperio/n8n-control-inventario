@@ -16,6 +16,7 @@ import {
   esHoy,
   nombreSedeCorto,
   sumar,
+  esSinBodega,
   tienePendiente,
   type FiltroEstado,
   type FiltroFlujo,
@@ -27,7 +28,8 @@ const sedeDe = (e: Entrega) => nombreSedeCorto(e.sede_origen_nombre) ?? e.sede_o
 
 // Cifras del dia a partir de lo cargado.
 function calcularResumen(entregas: Entrega[] | undefined, logs: LogEvent[] | undefined) {
-  const todas = entregas ?? [];
+  // Las facturas sin productos de bodega no entran en los KPIs normales.
+  const todas = (entregas ?? []).filter((e) => !esSinBodega(e));
   const hoy = todas.filter((e) => esHoy(e.capturado_at));
   // Facturadas = documentos capturados hoy; entregadas = de esos, los que ya
   // no tienen nada pendiente (procesados y con todo entregado).
