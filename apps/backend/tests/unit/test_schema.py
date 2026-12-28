@@ -112,3 +112,21 @@ def test_estado_entrega_coincide_con_check_de_la_base():
 def test_rol_empleado_coincide_con_check_final_de_la_base():
     en_base = _valores_de_check(r"add constraint empleados_rol_check\s*check \(rol in \(([^)]*)\)\)")
     assert en_base == {r.value for r in RolEmpleado}
+
+
+@pytest.mark.parametrize(
+    "sentencia",
+    [
+        "alter table entrega_items add column if not exists es_bodega boolean not null default true;",
+        "alter table entrega_items add column if not exists bodega_por_unidad boolean not null default true;",
+        "alter table productos_bodega_excepciones add column if not exists origen text not null default 'creador'",
+        "alter table productos_bodega_excepciones add column if not exists creado_por text;",
+    ],
+)
+def test_columnas_de_otros_productos_son_idempotentes(sentencia):
+    """Items "otros" de SysCafe y trazabilidad de las excepciones (ver app/services/es_bodega.py)."""
+    assert sentencia in _SCHEMA
+
+
+def test_origen_de_excepciones_solo_acepta_app_o_creador():
+    assert "check (origen in ('app', 'creador'))" in _SCHEMA

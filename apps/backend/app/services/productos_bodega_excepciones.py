@@ -2,13 +2,28 @@
 administrada desde /creador). El agente local de SysCafe lee las activas con
 GET /syscafe/excepciones (ver syscafe_sync.listar_excepciones). Nunca se borra:
 una referencia se desactiva.
+
+Cada excepcion guarda su origen: 'creador' (esta pantalla) o 'app' (la aprendio
+el sistema cuando un bodeguero registro una cantidad sobre un producto "otro",
+ver es_bodega.aprender_excepciones). Al crear, activar o desactivar una
+excepcion se recalcula es_bodega de esa referencia en las entregas abiertas;
+los items con entregas registradas se quedan en bodega.
 """
 
 import asyncpg
 
 from app.db import get_pool
 from app.models.producto_bodega_excepcion import ExcepcionBodegaActualizar, ExcepcionBodegaCrear
+from app.services.es_bodega import recalcular_es_bodega
+from app.services.permisos_dashboard import actor_actual
 from app.services.usuarios import DatoInvalido, RegistroNoEncontrado, registrar_cambio, serializar
+
+
+def _quien_crea() -> str:
+    """Usuario del dashboard que hace el cambio ("ana"); "token" con el token
+    legacy y "admin" fuera de una peticion (scripts)."""
+    actor = actor_actual.get() or "admin"
+    return actor.removeprefix("dashboard:")
 
 
 async def listar() -> list[dict]:
@@ -22,9 +37,11 @@ async def crear(payload: ExcepcionBodegaCrear) -> dict:
     pool = await get_pool()
     try:
         fila = await pool.fetchrow(
-            "insert into productos_bodega_excepciones (referencia, descripcion) values ($1, $2) returning *",
+            "insert into productos_bodega_excepciones (referencia, descripcion, origen, creado_por)"
+            " values ($1, $2, 'creador', $3) returning *",
             payload.referencia,
             payload.descripcion,
+            _quien_crea(),
         )
     except asyncpg.UniqueViolationError as exc:
         raise DatoInvalido(f"La referencia {payload.referencia} ya existe; actívala desde la lista.") from exc
@@ -34,6 +51,7 @@ async def crear(payload: ExcepcionBodegaCrear) -> dict:
         "creado",
         {"referencia": fila["referencia"], "descripcion": fila["descripcion"]},
     )
+    await recalcular_es_bodega(pool, fila["referencia"])
     return serializar(fila)
 
 
@@ -54,4 +72,6 @@ async def actualizar(referencia: str, payload: ExcepcionBodegaActualizar) -> dic
         raise RegistroNoEncontrado()
     if cambios:
         await registrar_cambio("productos_bodega_excepciones", referencia, "actualizado", cambios)
+        if "activo" in cambios:
+            await recalcular_es_bodega(pool, referencia)
     return serializar(fila)

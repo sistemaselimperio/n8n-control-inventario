@@ -58,6 +58,15 @@ def test_numero_de_solo_ceros_queda_en_cero():
     assert FacturaSyscafe(**factura(numero="0000")).numero == "0"
 
 
+def test_modelo_item_acepta_unidad_y_sugerido_con_valores_por_defecto():
+    f = FacturaSyscafe(**factura(items=[{"referencia": "A", "descripcion": "X", "cantidad": 1}]))
+    assert f.items[0].unidad == "" and f.items[0].sugerido_bodega is True
+    f = FacturaSyscafe(
+        **factura(items=[{"referencia": "A", "cantidad": 1, "unidad": " und ", "sugerido_bodega": False}])
+    )
+    assert f.items[0].unidad == "UND" and f.items[0].sugerido_bodega is False
+
+
 # --------------------------------------------------------------------------
 # Servicio
 # --------------------------------------------------------------------------
@@ -79,9 +88,37 @@ async def test_factura_nueva_se_inserta_con_items_en_pendiente(pool, conn):
     assert "syscafe" in args and "procesada" in args
 
     item = conn.sql_ejecutado("insert into entrega_items")[0]
-    assert "referencia" in item[1]
-    assert item[2][1:] == ("ARROZ", "A1", 3)
+    assert "referencia" in item[1] and "es_bodega" in item[1] and "bodega_por_unidad" in item[1]
+    # (entrega, descripcion, referencia, cantidad, bodega_por_unidad, es_bodega):
+    # un item sin unidad ni sugerido (agente anterior) se trata como de bodega.
+    assert item[2][1:] == ("ARROZ", "A1", 3, True, True)
     assert conn.eventos_log() == ["entrega_sincronizada_syscafe"]
+
+
+async def test_items_otros_se_guardan_con_es_bodega_falso_y_los_de_excepcion_o_unidad_no(pool, conn):
+    conn.responder("fetchval", "insert into entregas", "entrega-1")
+    conn.responder("fetch", "from productos_bodega_excepciones", [{"referencia": "TORN"}])
+    items = [
+        {"referencia": "A1", "descripcion": "ARROZ", "cantidad": 3, "unidad": "BULTO", "sugerido_bodega": True},
+        {"referencia": "B2", "descripcion": "JABON", "cantidad": 2, "unidad": "UND", "sugerido_bodega": False},
+        {"referencia": "torn", "descripcion": "TORNILLO", "cantidad": 9, "unidad": "UND", "sugerido_bodega": True},
+        {"referencia": "Z9", "descripcion": "SIN UNIDAD", "cantidad": 1, "sugerido_bodega": False},
+    ]
+    await syscafe_sync.registrar_facturas(pool, lote(factura(items=items)))
+    inserts = conn.sql_ejecutado("insert into entrega_items")
+    # (por_unidad, es_bodega) de cada uno
+    assert [c[2][4:] for c in inserts] == [(True, True), (False, False), (False, True), (False, False)]
+
+
+async def test_evento_de_sincronizacion_cuenta_los_items_de_bodega(pool, conn):
+    conn.responder("fetchval", "insert into entregas", "entrega-1")
+    items = [
+        {"referencia": "A1", "descripcion": "ARROZ", "cantidad": 3, "unidad": "BULTO"},
+        {"referencia": "B2", "descripcion": "JABON", "cantidad": 2, "unidad": "UND"},
+    ]
+    await syscafe_sync.registrar_facturas(pool, lote(factura(items=items)))
+    detalle = conn.inserts_log()[0][-1]
+    assert detalle["items"] == 2 and detalle["items_bodega"] == 1
 
 
 async def test_capturado_at_es_el_inicio_del_dia_de_la_factura(pool, conn):

@@ -31,6 +31,7 @@ def fila_item(
         "entregado_en_punto_venta": False,
         "entregado_en_otra_bodega": False,
         "entregado_por_nombre": None,
+        "es_bodega": True,
     }
     fila.update(extra)
     return fila

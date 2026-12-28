@@ -99,3 +99,7 @@ class EventoLog(StrEnum):
     # factura -- ver app/services/syscafe_sync.py. logs.evento no tiene check
     # constraint, no hace falta tocar la base.
     ENTREGA_SINCRONIZADA_SYSCAFE = "entrega_sincronizada_syscafe"
+    # El bodeguero registro una cantidad sobre un "otro producto" de una factura de
+    # SysCafe y su referencia paso a ser excepcion de bodega -- ver
+    # app/services/es_bodega.py.
+    EXCEPCION_BODEGA_APRENDIDA = "excepcion_bodega_aprendida"

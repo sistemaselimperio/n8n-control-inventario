@@ -79,6 +79,10 @@ class ItemEntrega(BaseModel):
     # Remisiones: lo entrego otra bodega (no se acredita a esta).
     entregado_en_otra_bodega: bool = False
     entregado_por_nombre: str | None = None
+    # False = "otro producto" de una factura de SysCafe: no cuenta como
+    # pendiente ni bloquea el cierre (ver app/services/es_bodega.py). Los items
+    # que nacen de una foto o de una confirmacion siempre son de bodega.
+    es_bodega: bool = True
 
 
 class EntregaCreate(BaseModel):

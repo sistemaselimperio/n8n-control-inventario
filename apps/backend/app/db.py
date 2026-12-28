@@ -980,6 +980,21 @@ create table if not exists productos_bodega_excepciones (
     creado_at timestamptz not null default now()
 );
 
+-- Productos "otros" de una factura de SysCafe (ver app/services/es_bodega.py).
+-- El agente envia todos los productos; es_bodega = false no cuenta como pendiente
+-- ni bloquea el cierre. bodega_por_unidad guarda lo que decidio la unidad al
+-- crear el item, para poder recalcular cuando cambian las excepciones. Las filas
+-- que ya existian eran de bodega (default true).
+alter table entrega_items add column if not exists es_bodega boolean not null default true;
+alter table entrega_items add column if not exists bodega_por_unidad boolean not null default true;
+create index if not exists idx_entrega_items_referencia on entrega_items (referencia) where referencia is not null;
+
+-- Quien y cuando creo cada excepcion: 'app' = aprendida cuando un bodeguero
+-- registro una cantidad sobre un producto "otro"; 'creador' = pantalla /creador.
+alter table productos_bodega_excepciones add column if not exists origen text not null default 'creador'
+    check (origen in ('app', 'creador'));
+alter table productos_bodega_excepciones add column if not exists creado_por text;
+
 -- Una sola fila (id = 1): ultimo latido del agente y total de facturas recibidas.
 create table if not exists syscafe_sincronizacion (
     id int primary key default 1 check (id = 1),

@@ -35,7 +35,7 @@ def no_entregado(**extra) -> NoEntregadoCreate:
 def fila_actualizada(entregada: int = 3, pendiente: int = 2, no_entregada: int = 0, **extra) -> dict:
     fila = {
         "id": ITEM, "descripcion": "SAL", "cantidad_entregada": entregada,
-        "cantidad_pendiente": pendiente, "cantidad_no_entregada": no_entregada, "nota": None,
+        "cantidad_pendiente": pendiente, "cantidad_no_entregada": no_entregada, "nota": None, "es_bodega": True,
     }
     fila.update(extra)
     return fila
@@ -275,3 +275,4 @@ async def test_http_cuerpo_invalido_da_422_sin_tocar_la_base(cliente, pool, conn
     res = await cliente.post(f"/entregas/{ENTREGA}/{ruta}", json={**base, **cambio})
     assert res.status_code == 422
     assert conn.llamadas == []
+

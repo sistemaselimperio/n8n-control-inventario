@@ -434,7 +434,8 @@ async def eliminar_entrega_definitivo(
     if actual is None:
         raise HTTPException(status_code=404, detail="Entrega no encontrada")
     tiene_pendiente = await pool.fetchval(
-        "select exists(select 1 from entrega_items where entrega_id = $1::uuid and cantidad_pendiente > 0)",
+        "select exists(select 1 from entrega_items"
+        " where entrega_id = $1::uuid and cantidad_pendiente > 0 and es_bodega)",
         entrega_id,
     )
     estaba_completa = actual["estado"] == EstadoEntrega.PROCESADA.value and not tiene_pendiente
@@ -630,6 +631,7 @@ _SELECT_ENTREGAS_BASE = """
                     'confirmado', (i.actualizado_at > i.creado_at),
                     'entregado_en_punto_venta', i.entregado_en_punto_venta,
                     'entregado_en_otra_bodega', i.entregado_en_otra_bodega,
+                    'es_bodega', i.es_bodega,
                     'entregado_por_nombre', case
                         when i.entregado_por like 'dashboard:%' then substring(i.entregado_por from 11)
                         else ent.nombre
@@ -734,7 +736,7 @@ async def contar_pendientes(sede_id: str) -> dict:
           and e.estado <> 'duplicado_bloqueado'
           and exists (
               select 1 from entrega_items i
-              where i.entrega_id = e.id and i.cantidad_pendiente > 0
+              where i.entrega_id = e.id and i.cantidad_pendiente > 0 and i.es_bodega
           )
         """,
         sede_id,
@@ -757,12 +759,18 @@ async def listar_pendientes_syscafe(q: str = "", limite: int = 50) -> list[dict]
             return []
         tipo_prefijo, numero_prefijo = coincidencia.group(1) or "", coincidencia.group(2)
     pool = await get_pool()
+    # Solo cuentan los productos de bodega (es_bodega); los "otros" de la factura
+    # ni suman ni abren la entrega. Una factura SIN productos de bodega solo sale
+    # cuando se busca por numero/tipo (sin_bodega = true): asi la lista de
+    # navegacion no se llena con facturas que casi nunca pasan por bodega.
     filas = await pool.fetch(
         """
         select e.id, e.tipo, e.indicativo_numero, e.capturado_at,
-            sum(i.cantidad_pendiente)::int as total_pendiente,
-            (count(*) filter (where i.cantidad_pendiente > 0))::int as n_items,
-            (array_agg(i.descripcion order by i.cantidad_pendiente = 0, i.creado_at, i.id))[1] as primer_item
+            coalesce(sum(i.cantidad_pendiente) filter (where i.es_bodega), 0)::int as total_pendiente,
+            (count(*) filter (where i.es_bodega and i.cantidad_pendiente > 0))::int as n_items,
+            (array_agg(i.descripcion
+                order by not i.es_bodega, i.cantidad_pendiente = 0, i.creado_at, i.id))[1] as primer_item,
+            not bool_or(i.es_bodega) as sin_bodega
         from entregas e
         join entrega_items i on i.entrega_id = e.id
         where e.origen = 'syscafe'
@@ -770,7 +778,12 @@ async def listar_pendientes_syscafe(q: str = "", limite: int = 50) -> list[dict]
           and ($1::text = '' or e.tipo like $1::text || '%')
           and ($2::text = '' or e.indicativo_numero like $2::text || '%')
         group by e.id
-        having sum(i.cantidad_pendiente) > 0
+        having sum(i.cantidad_pendiente) filter (where i.es_bodega) > 0
+            or (
+                ($1::text <> '' or $2::text <> '')
+                and not bool_or(i.es_bodega)
+                and sum(i.cantidad_pendiente) > 0
+            )
         order by e.capturado_at desc, e.procesado_at desc nulls last, e.id desc
         limit $3
         """,
@@ -905,6 +918,7 @@ _EXPORT_COLUMNAS = [
     "operador_id",
     "hash_evidencia",
     "evidencia_url",
+    "es_bodega",
 ]
 
 
@@ -1013,7 +1027,10 @@ async def exportar_entregas_csv(
     query = """
         select e.capturado_at, e.tipo, e.indicativo_numero, e.sede_origen_id, e.estado,
                e.operador_id, e.hash_evidencia, e.evidencia_url,
-               i.descripcion, i.cantidad_entregada, i.cantidad_pendiente, i.nota
+               i.descripcion, i.cantidad_entregada,
+               -- Los "otros productos" de SysCafe no cuentan como pendientes.
+               case when i.es_bodega then i.cantidad_pendiente else 0 end as cantidad_pendiente,
+               i.nota, i.es_bodega
         from entregas e
         left join entrega_items i on i.entrega_id = e.id
     """

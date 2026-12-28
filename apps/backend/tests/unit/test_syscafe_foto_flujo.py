@@ -268,6 +268,7 @@ def fila_pendiente(numero="166542", tipo="FEI"):
         "total_pendiente": 7,
         "n_items": 2,
         "primer_item": "75936  SAL BLANCA",
+        "sin_bodega": False,
     }
 
 
@@ -281,10 +282,11 @@ async def test_pendientes_syscafe_lista_sin_filtro(cliente, pool, conn):
     assert (fila["total_pendiente"], fila["n_items"]) == (7, 2)
     assert fila["primer_item"] == "75936  SAL BLANCA"
     assert set(fila) == {
-        "id", "tipo", "indicativo_numero", "capturado_at", "total_pendiente", "n_items", "primer_item",
+        "id", "tipo", "indicativo_numero", "capturado_at", "total_pendiente", "n_items", "primer_item", "sin_bodega",
     }
     (_, sql, args) = conn.sql_ejecutado("e.origen = 'syscafe'")[0]
-    assert "sum(i.cantidad_pendiente) > 0" in sql
+    # Solo cuentan los productos de bodega; los "otros" no suman ni abren la factura...
+    assert "sum(i.cantidad_pendiente) filter (where i.es_bodega) > 0" in sql
     assert "order by e.capturado_at desc, e.procesado_at desc nulls last, e.id desc" in sql
     assert args[-1] == 50
 
@@ -317,3 +319,15 @@ async def test_pendientes_syscafe_texto_raro_no_devuelve_nada_sin_consultar(clie
     res = await cliente.get("/entregas/pendientes-syscafe", params={"q": "%; drop"})
     assert res.status_code == 200 and res.json() == []
     assert conn.sql_ejecutado("e.origen = 'syscafe'") == []
+
+
+async def test_pendientes_syscafe_solo_lista_sin_bodega_cuando_se_busca(cliente, pool, conn):
+    """Sin busqueda la lista no se inunda con facturas sin productos de bodega; al
+    buscar por numero se pueden encontrar para registrar alguno de sus productos."""
+    conn.responder("fetch", "e.origen = 'syscafe'", [])
+    await cliente.get("/entregas/pendientes-syscafe")
+    await cliente.get("/entregas/pendientes-syscafe", params={"q": "1665"})
+    sin_busqueda, con_busqueda = (c[2][:2] for c in conn.sql_ejecutado("e.origen = 'syscafe'"))
+    sql = conn.sql_ejecutado("e.origen = 'syscafe'")[0][1]
+    assert "not bool_or(i.es_bodega)" in sql and "$1::text <> '' or $2::text <> ''" in sql
+    assert sin_busqueda == ("", "") and con_busqueda == ("", "1665")

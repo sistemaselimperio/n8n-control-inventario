@@ -60,7 +60,9 @@ async def test_crear_normaliza_referencia_y_descripcion_y_registra_el_cambio(cli
     res = await cliente.post(RUTA, json={"referencia": "  ab-1 ", "descripcion": "  sal  "}, headers=admin_headers)
     assert res.status_code == 201
     assert res.json()["referencia"] == "AB-1"
-    assert conn.sql_ejecutado("insert into productos_bodega_excepciones")[0][2] == ("AB-1", "sal")
+    (_, sql, args) = conn.sql_ejecutado("insert into productos_bodega_excepciones")[0]
+    # origen 'creador' y quien la creo (con el token legacy: "token")
+    assert "'creador'" in sql and args == ("AB-1", "sal", "token")
     eventos = conn.eventos_log()
     assert len(eventos) == 1
 
@@ -69,7 +71,7 @@ async def test_crear_sin_descripcion_usa_texto_vacio(cliente, pool, conn, admin_
     conn.responder("fetchrow", "insert into productos_bodega_excepciones", fila_excepcion("X1"))
     res = await cliente.post(RUTA, json={"referencia": "x1"}, headers=admin_headers)
     assert res.status_code == 201
-    assert conn.sql_ejecutado("insert into productos_bodega_excepciones")[0][2] == ("X1", "")
+    assert conn.sql_ejecutado("insert into productos_bodega_excepciones")[0][2] == ("X1", "", "token")
 
 
 @pytest.mark.parametrize("cuerpo", [{}, {"referencia": ""}, {"referencia": "   "}, {"referencia": None}])
@@ -102,6 +104,27 @@ async def test_actualizar_desactiva_y_registra_el_cambio(cliente, pool, conn, ad
     assert "activo = $2" in sql and "descripcion" not in sql.split("where")[0]
     assert args == ("ABC123", False)
     assert len(conn.eventos_log()) == 1
+
+
+async def test_crear_recalcula_los_items_de_esa_referencia_en_entregas_abiertas(cliente, pool, conn, admin_headers):
+    conn.responder("fetchrow", "insert into productos_bodega_excepciones", fila_excepcion("AB-1"))
+    await cliente.post(RUTA, json={"referencia": "ab-1"}, headers=admin_headers)
+    assert conn.sql_ejecutado("bodega_por_unidad")[0][2] == ("AB-1",)
+
+
+async def test_desactivar_devuelve_a_otros_los_items_sin_entregas_registradas(cliente, pool, conn, admin_headers):
+    conn.responder("fetchrow", "update productos_bodega_excepciones", fila_excepcion(activo=False))
+    await cliente.patch(f"{RUTA}/abc123", json={"activo": False}, headers=admin_headers)
+    (_, sql, args) = conn.sql_ejecutado("bodega_por_unidad")[0]
+    assert args == ("ABC123",)
+    # la regla vigente conserva lo que ya tiene entregas registradas
+    assert "i.cantidad_entregada > 0" in sql and "x.activo" in sql
+
+
+async def test_cambiar_solo_la_descripcion_no_recalcula(cliente, pool, conn, admin_headers):
+    conn.responder("fetchrow", "update productos_bodega_excepciones", fila_excepcion(descripcion="n"))
+    await cliente.patch(f"{RUTA}/abc123", json={"descripcion": "n"}, headers=admin_headers)
+    assert conn.sql_ejecutado("bodega_por_unidad") == []
 
 
 async def test_actualizar_descripcion_la_recorta(cliente, pool, conn, admin_headers):

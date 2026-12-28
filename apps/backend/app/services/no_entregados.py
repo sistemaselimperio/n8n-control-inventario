@@ -45,7 +45,7 @@ async def registrar_no_entregado(entrega_id: str, payload: NoEntregadoCreate) ->
                 where id = $1::uuid and entrega_id = $3::uuid
                     and cantidad_pendiente >= $2
                 returning id, descripcion, cantidad_entregada, cantidad_pendiente,
-                    cantidad_no_entregada, nota, (actualizado_at > creado_at) as confirmado
+                    cantidad_no_entregada, nota, (actualizado_at > creado_at) as confirmado, es_bodega
                 """,
                 payload.item_id,
                 payload.cantidad,
@@ -104,4 +104,5 @@ async def registrar_no_entregado(entrega_id: str, payload: NoEntregadoCreate) ->
         cantidad_no_entregada=fila["cantidad_no_entregada"],
         nota=fila["nota"],
         confirmado=fila["confirmado"],
+        es_bodega=fila["es_bodega"],
     )

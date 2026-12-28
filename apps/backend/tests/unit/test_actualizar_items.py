@@ -299,3 +299,50 @@ async def test_cancelar_es_idempotente_y_no_registra_si_no_borro(pool, conn):
     conn.responder("execute", "delete from entregas", "DELETE 0")
     assert await cancelar_entrega_no_confirmada(ENTREGA, operador_id="op", sede_id="s") is False
     assert conn.eventos_log() == []
+
+
+# --------------------------------------------------------------------------
+# "Otros productos" de SysCafe: aprendizaje al registrar una cantidad
+# --------------------------------------------------------------------------
+
+
+async def test_registrar_cantidad_busca_items_otros_para_aprender_tras_los_updates(pool, conn):
+    conn.responder("fetchrow", "update entrega_items", {"id": "item-1"})
+    con_resultado(conn, fila_item(pendiente=6, entregada=4))
+    await aplicar_actualizacion_items(ENTREGA, [item(entregado_hoy=4)], **BASE)
+    llamadas = [c[1] for c in conn.llamadas]
+    i_delta = next(i for i, sql in enumerate(llamadas) if "cantidad_pendiente >= $2" in sql)
+    i_aprender = next(i for i, sql in enumerate(llamadas) if "set es_bodega = true" in sql)
+    assert i_delta < i_aprender
+    assert conn.sql_ejecutado("set es_bodega = true")[0][2] == (ENTREGA, ["item-1"])
+    assert "excepcion_bodega_aprendida" not in conn.eventos_log()
+
+
+async def test_item_otro_con_entrega_registra_la_excepcion_en_logs(pool, conn):
+    conn.responder("fetchrow", "update entrega_items", {"id": "item-1"})
+    conn.responder("fetch", "set es_bodega = true", [{"id": "item-1", "referencia": "AB-1", "descripcion": "CLAVOS"}])
+    conn.responder("fetchval", "insert into productos_bodega_excepciones", "AB-1")
+    con_resultado(conn, fila_item(pendiente=6, entregada=4))
+    await aplicar_actualizacion_items(ENTREGA, [item(entregado_hoy=4)], **BASE)
+    assert conn.eventos_log() == ["excepcion_bodega_aprendida", "entrega_actualizada"]
+    assert conn.sql_ejecutado("insert into productos_bodega_excepciones")[0][2][0] == "AB-1"
+
+
+async def test_pendiente_absoluto_tambien_aprende(pool, conn):
+    conn.responder("fetch", "set es_bodega = true", [{"id": "item-1", "referencia": "AB-1", "descripcion": "X"}])
+    con_resultado(conn, fila_item(pendiente=6, entregada=4))
+    await aplicar_actualizacion_items(ENTREGA, [item(cantidad_pendiente=6)], **BASE)
+    assert conn.sql_ejecutado("set es_bodega = true") != []
+
+
+async def test_solo_nota_no_busca_aprendizaje(pool, conn):
+    # Una nota suelta (o cantidad 0 / "no entregado") no entrega nada: no se aprende.
+    con_resultado(conn)
+    await aplicar_actualizacion_items(ENTREGA, [item(nota="x")], **BASE)
+    assert conn.sql_ejecutado("set es_bodega = true") == []
+
+
+async def test_correccion_del_dashboard_no_aprende(pool, conn):
+    con_resultado(conn)
+    await aplicar_actualizacion_items(ENTREGA, [item(cantidad_entregada=2)], operador_id="dashboard:ana", sede_id="dashboard")
+    assert conn.sql_ejecutado("set es_bodega = true") == []

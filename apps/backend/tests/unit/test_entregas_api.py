@@ -281,3 +281,49 @@ async def test_cancelar_es_publico_e_idempotente(cliente, pool, conn):
 async def test_revisar_rechaza_tipo_vacio(cliente, pool, conn, admin_headers, tipo):
     res = await cliente.patch(f"/entregas/{ENTREGA}/revisar", json={"tipo": tipo}, headers=admin_headers)
     assert res.status_code == 422
+
+
+# --------------------------------------------------------------------------
+# "Otros productos" de SysCafe: solo los de bodega cuentan como pendientes
+# --------------------------------------------------------------------------
+
+
+async def test_contador_de_pendientes_ignora_los_otros_productos(cliente, pool, conn):
+    conn.responder("fetchrow", "from entregas e", {"despachos": 1, "remisiones": 0})
+    res = await cliente.get("/entregas/pendientes", params={"sede_id": "s1"})
+    assert res.status_code == 200
+    sql = conn.sql_ejecutado("from entregas e")[0][1]
+    assert "i.cantidad_pendiente > 0 and i.es_bodega" in sql
+
+
+def _sesion(conn) -> dict[str, str]:
+    from tests.helpers import encabezado_bearer, fila_usuario_dashboard
+
+    fila = fila_usuario_dashboard(rol="admin", area="todo", usuario="ana")
+    conn.responder("fetchrow", "from usuarios_dashboard where id", fila)
+    return encabezado_bearer(fila)
+
+
+async def test_listado_expone_es_bodega_de_cada_item(cliente, pool, conn):
+    conn.responder("fetch", "from entregas e", [])
+    res = await cliente.get("/entregas", headers=_sesion(conn))
+    assert res.status_code == 200
+    assert "'es_bodega', i.es_bodega" in conn.sql_ejecutado("from entregas e")[0][1]
+
+
+async def test_exportar_csv_no_cuenta_pendiente_de_los_otros_y_trae_es_bodega(cliente, pool, conn):
+    conn.responder("fetch", "from entregas e", [])
+    res = await cliente.get("/entregas/export.csv", headers=_sesion(conn))
+    assert res.status_code == 200
+    sql = conn.sql_ejecutado("from entregas e")[0][1]
+    assert "case when i.es_bodega then i.cantidad_pendiente else 0 end as cantidad_pendiente" in sql
+    assert "i.es_bodega" in sql
+    assert res.text.splitlines()[0].endswith(",es_bodega")
+
+
+async def test_borrado_total_considera_completa_una_entrega_con_otros_sin_tocar(cliente, pool, conn, admin_headers):
+    conn.responder("fetchrow", "select * from entregas", {"estado": "procesada", "sede_origen_id": "s", "tipo": "FEI", "indicativo_numero": "1"})
+    conn.responder("fetchval", "select exists", False)
+    res = await cliente.delete("/entregas/11111111-1111-1111-1111-111111111111/definitivo", headers=admin_headers)
+    assert res.status_code == 200
+    assert "cantidad_pendiente > 0 and es_bodega" in conn.sql_ejecutado("select exists")[0][1]

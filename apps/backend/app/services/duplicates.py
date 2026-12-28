@@ -22,6 +22,7 @@ from app.models.entrega import (
     SituacionEntrega,
 )
 from app.models.log import EventoLog
+from app.services.es_bodega import aprender_excepciones, registrar_aprendizaje
 from app.services.facturas_faltantes import resolver_por_entrega
 from app.services.logging_service import registrar_evento
 from app.services.productos import sincronizar_producto
@@ -275,6 +276,7 @@ async def _items_de_entrega(conn: asyncpg.Connection, entrega_id) -> list[ItemEn
             (i.actualizado_at > i.creado_at) as confirmado,
             i.entregado_en_punto_venta,
             i.entregado_en_otra_bodega,
+            i.es_bodega,
             case
                 when i.entregado_por like 'dashboard:%' then substring(i.entregado_por from 11)
                 else emp.nombre
@@ -298,6 +300,7 @@ async def _items_de_entrega(conn: asyncpg.Connection, entrega_id) -> list[ItemEn
             entregado_en_punto_venta=r["entregado_en_punto_venta"],
             entregado_en_otra_bodega=r["entregado_en_otra_bodega"],
             entregado_por_nombre=r["entregado_por_nombre"],
+            es_bodega=r["es_bodega"],
         )
         for r in rows
     ]
@@ -563,7 +566,11 @@ async def procesar_extraccion(
             if fila is None:
                 raise
             items = await _items_de_entrega(conn, fila["id"])
-            if all(item.cantidad_pendiente == 0 for item in items):
+            # Solo cuentan los productos de bodega: los "otros" de SysCafe no
+            # bloquean. Sin ningun producto de bodega la entrega sigue abierta
+            # (el bodeguero puede registrar alguno de los otros).
+            de_bodega = [item for item in items if item.es_bodega]
+            if de_bodega and all(item.cantidad_pendiente == 0 for item in de_bodega):
                 await registrar_evento(
                     EventoLog.DUPLICADO_BLOQUEADO,
                     entidad_tipo="entrega",
@@ -878,6 +885,18 @@ async def aplicar_actualizacion_items(
                     if item.descripcion is not None:
                         await sincronizar_producto(conn, item.descripcion)
 
+            # "Otros productos" de SysCafe con algo entregado pasan a bodega y su
+            # referencia se vuelve excepcion (ver app/services/es_bodega.py).
+            # Una correccion del dashboard no es el bodeguero registrando.
+            aprendidas = []
+            ids_con_cantidad = [
+                i.id
+                for i in items
+                if i.entregado_hoy is not None or i.cantidad_pendiente is not None or i.cantidad_entregada is not None
+            ]
+            if ids_con_cantidad and not es_correccion_dashboard:
+                aprendidas = await aprender_excepciones(conn, entrega_id, ids_con_cantidad, operador_id)
+
             # Items marcados "entregado en el punto de venta": no se acreditan
             # a bodega. Si TODOS los items enviados lo estan, no se toca
             # bodeguero_id (el bodeguero queda solo como actor_id del log).
@@ -1053,6 +1072,7 @@ async def aplicar_actualizacion_items(
                     f"pero '{con_pendiente[0].descripcion}' aun tiene {con_pendiente[0].cantidad_pendiente} pendiente."
                 )
 
+    await registrar_aprendizaje(aprendidas, entrega_id=entrega_id, operador_id=operador_id, sede_id=sede_id)
     await registrar_evento(
         EventoLog.ENTREGA_ACTUALIZADA,
         entidad_tipo="entrega",

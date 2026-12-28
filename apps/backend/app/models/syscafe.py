@@ -12,11 +12,22 @@ class ItemSyscafe(BaseModel):
     referencia: str = Field(min_length=1)
     descripcion: str = ""
     cantidad: int = Field(gt=0)
+    # Unidad de SysCafe y lo que sugiere el agente (unidad de bodega o excepcion).
+    # El backend decide con la unidad + las excepciones vigentes (ver
+    # app/services/es_bodega.py); un agente anterior no manda ninguno de los dos y
+    # solo enviaba items de bodega, por eso sugerido_bodega vale True por defecto.
+    unidad: str = ""
+    sugerido_bodega: bool = True
 
     @field_validator("referencia", "descripcion")
     @classmethod
     def _sin_espacios(cls, valor: str) -> str:
         return valor.strip()
+
+    @field_validator("unidad")
+    @classmethod
+    def _unidad(cls, valor: str) -> str:
+        return valor.strip().upper()
 
 
 class FacturaSyscafe(BaseModel):

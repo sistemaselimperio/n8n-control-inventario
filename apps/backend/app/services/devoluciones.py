@@ -59,7 +59,7 @@ async def registrar_devolucion(entrega_id: str, payload: DevolucionCreate) -> It
                     where id = $1::uuid and entrega_id = $3::uuid
                         and cantidad_entregada >= $2 and actualizado_at > creado_at
                     returning id, descripcion, cantidad_entregada, cantidad_pendiente,
-                        cantidad_no_entregada, nota
+                        cantidad_no_entregada, nota, es_bodega
                     """,
                     payload.item_id,
                     payload.cantidad,
@@ -74,7 +74,7 @@ async def registrar_devolucion(entrega_id: str, payload: DevolucionCreate) -> It
                     where id = $1::uuid and entrega_id = $3::uuid
                         and cantidad_entregada >= $2 and actualizado_at > creado_at
                     returning id, descripcion, cantidad_entregada, cantidad_pendiente,
-                        cantidad_no_entregada, nota
+                        cantidad_no_entregada, nota, es_bodega
                     """,
                     payload.item_id,
                     payload.cantidad,
@@ -139,4 +139,5 @@ async def registrar_devolucion(entrega_id: str, payload: DevolucionCreate) -> It
         cantidad_no_entregada=fila["cantidad_no_entregada"],
         nota=fila["nota"],
         confirmado=True,  # el guard de arriba ya exigio actualizado_at > creado_at
+        es_bodega=fila["es_bodega"],
     )
