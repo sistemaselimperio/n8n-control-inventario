@@ -353,6 +353,12 @@ export default function PantallaConfirmando({ navigation }: Props) {
   const [mostrandoDatosEntrega, setMostrandoDatosEntrega] = useState(false);
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
   const [mensaje, setMensaje] = useState('');
+  const esOtro = (item: ItemFormulario) => item.es_bodega === false;
+  const esOtroSinTocar = (item: ItemFormulario) => esOtro(item) && item.valor.trim() === '';
+  const itemsBodega = items.filter((item) => !esOtro(item));
+  const itemsOtros = items.filter(esOtro);
+  // Seccion plegada "Otros productos de esta factura" (items con es_bodega === false).
+  const [otrosAbiertos, setOtrosAbiertos] = useState(false);
   // valoresPrevios guarda lo que habia tipeado el bodeguero antes de marcar
   // "Entregado en otra bodega", para restaurarlo al desmarcar.
   const [valoresPrevios, setValoresPrevios] = useState<Record<string, string>>({});
@@ -679,7 +685,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
   const marcarTodoEntregado = () => {
     if (!situacion) return;
     const sit = situacion;
-    const ids = new Set(items.filter((item) => !esBloqueado(item, sit)).map((item) => item.id));
+    const ids = new Set(itemsBodega.filter((item) => !esBloqueado(item, sit)).map((item) => item.id));
     setItems((prev) =>
       prev.map((item) => (ids.has(item.id) ? { ...item, valor: String(valorTodoEntregado(item, sit)) } : item)),
     );
@@ -700,8 +706,12 @@ export default function PantallaConfirmando({ navigation }: Props) {
   // para no dejarlo seguir editando, igual hay que mandarlo. Para
   // 'actualizable' un item ya bloqueado significa que la DB ya dice
   // pendiente=0 -- no hay cantidad que confirmarle.
+  // Un "otro producto" sin cantidad tipeada no cuenta: ni se exige ni se envia
+  // (solo si el bodeguero escribe una cantidad pasa a registrarse).
   const itemsConCambioCantidad =
-    situacion === 'actualizable' ? items.filter((item) => !esBloqueado(item, situacion)) : items;
+    situacion === 'actualizable'
+      ? items.filter((item) => !esBloqueado(item, situacion) && !esOtroSinTocar(item))
+      : items;
   // Items que de verdad hay que mandar al guardar: los de arriba, mas
   // cualquier item bloqueado al que se le haya agregado una nota o
   // corregido el nombre (eso tambien es un cambio real, aunque no toque
@@ -710,7 +720,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
     situacion === 'actualizable'
       ? items.filter(
           (item) =>
-            !esBloqueado(item, situacion) ||
+            (!esBloqueado(item, situacion) && !esOtroSinTocar(item)) ||
             item.nota.trim() !== '' ||
             item.descripcion.trim() !== item.descripcionOriginal.trim()
         )
@@ -735,7 +745,11 @@ export default function PantallaConfirmando({ navigation }: Props) {
   // Puramente sobre cantidades -- no se ve afectado por si se esta cargando
   // una nota, asi el aviso de "nada pendiente" sigue siendo cierto aunque
   // itemsAEnviar (lo que hay que mandar) ya no este vacio por una nota nueva.
-  const documentoCompleto = situacion === 'actualizable' && items.length > 0 && itemsConCambioCantidad.length === 0;
+  // Solo cuentan los productos de bodega: los "otros" no bloquean el cierre.
+  const documentoCompleto =
+    situacion === 'actualizable' &&
+    itemsBodega.length > 0 &&
+    itemsBodega.every((item) => esBloqueado(item, situacion));
 
   // Foto de traslado -- solo aparece cuando confirmar() ya intento una vez y
   // el backend respondio "necesita_traslado" (ver el catch mas abajo). Mismo
@@ -837,7 +851,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
         // cantidad que mandar, y mandar entregado_hoy/cantidad_pendiente
         // igual no rompe nada, pero es mas claro mandar solo lo que de
         // verdad cambio.
-        if (situacion === 'actualizable' && esBloqueado(item, situacion)) {
+        if (situacion === 'actualizable' && (esBloqueado(item, situacion) || esOtroSinTocar(item))) {
           return { id: item.id, nota, descripcion };
         }
         const desdeOtraBodega = otraBodegaIds.has(item.id) ? true : undefined;
@@ -935,99 +949,8 @@ export default function PantallaConfirmando({ navigation }: Props) {
     }
   };
 
-  // Sin borde inferior: la barra de tabs ya suma ese inset (si no, queda
-  // doble con los 3 botones de Android).
-  return (
-    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-      <EvitarTeclado>
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <EncabezadoRegistro
-            titulo={esRemision ? 'Confirmar remisión' : 'Confirmar cantidades'}
-            onVolver={cancelarConfirmacion}
-            volverDeshabilitado={cargando}
-          />
-          <PasosRegistro actual={2} />
-
-          <View style={[styles.tarjeta, estilosDoc.tarjeta]}>
-            {/* El numero del documento es lo primero que se busca: va grande. */}
-            <View style={estilosDoc.encabezado}>
-              <View style={estilosDoc.iconoDocumento}>
-                <Ionicons
-                  name={situacion === 'nueva' ? 'document-outline' : 'refresh-outline'}
-                  size={22}
-                  color={ACENTO}
-                />
-              </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={estilosDoc.numero} numberOfLines={1} adjustsFontSizeToFit>
-                  {documentoIdentificado
-                    ? formatearIdentificador(documentoIdentificado.tipo, documentoIdentificado.indicativo_numero) ??
-                      documentoIdentificado.tipo
-                    : 'Documento'}
-                </Text>
-                <Text style={estilosDoc.titulo}>
-                  {situacion === 'nueva' ? 'Documento nuevo' : 'Ya estaba registrado'}
-                </Text>
-              </View>
-            </View>
-            {estadoFinal || esFaia ? (
-              <View style={estilosDoc.badges}>
-                {estadoFinal ? (
-                  <View style={[estilosDoc.pill, { backgroundColor: ESTADO_INFO[estadoFinal].fondo }]}>
-                    <Ionicons name={ESTADO_INFO[estadoFinal].icono} size={13} color={ESTADO_INFO[estadoFinal].color} />
-                    <Text style={[estilosDoc.pillTexto, { color: ESTADO_INFO[estadoFinal].color }]}>
-                      {ESTADO_INFO[estadoFinal].texto}
-                    </Text>
-                  </View>
-                ) : null}
-                {esFaia ? (
-                  <View style={[estilosDoc.pill, { backgroundColor: 'rgba(245,197,66,0.14)' }]}>
-                    <Text style={[estilosDoc.pillTexto, { color: ACENTO }]}>FAIA</Text>
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-            <Text style={estilosDoc.explicacion}>
-              {situacion === 'nueva'
-                ? 'Es la primera vez que se procesa. Indica cuánto quedó pendiente de cada producto.'
-                : documentoCompleto
-                  ? 'Ya se entregó todo lo de este documento.'
-                  : 'Este documento ya existía y todavía le queda algo pendiente. Carga cuánto entregaste hoy de cada producto.'}
-            </Text>
-            {/* Nota a nivel documento completo -- distinta de la nota por
-                producto (ver mas abajo, dentro de cada item). Toda la fila
-                abre el modal del editor; el icono a la izquierda y el texto de
-                vista previa a la derecha son la misma accion. */}
-            <Pressable
-              style={({ pressed }) => [estilosDoc.notaGeneralFila, pressed && { opacity: 0.85 }]}
-              onPress={() => setNotaGeneralAbierta(true)}
-            >
-              <Ionicons
-                name={notaGeneral.trim() ? 'document-text' : 'document-text-outline'}
-                size={18}
-                color={notaGeneral.trim() ? ACENTO : NEUTRAL_400}
-              />
-              <Text style={[styles.notaPreview, estilosDoc.notaGeneralTexto]} numberOfLines={2}>
-                {notaGeneral.trim() ? notaGeneral : 'Agregar nota general (opcional)'}
-              </Text>
-              <Ionicons name="chevron-forward" size={16} color={NEUTRAL_500} />
-            </Pressable>
-          </View>
-
-          {esRemision && situacion !== null && !cargando && items.some((item) => !esBloqueado(item, situacion)) ? (
-            <Pressable
-              onPress={confirmarSeEntregoTodo}
-              style={({ pressed }) => [styles.boton, styles.botonPrimario, pressed && styles.botonPresionado]}
-            >
-              <ContenidoBoton color={TEXTO_SOBRE_ACENTO} icono="checkmark-done-outline" texto="Se entregó todo" />
-            </Pressable>
-          ) : null}
-
-          {items.map((item) => {
+  // Tarjeta de un producto (de bodega o de "otros productos").
+  const renderItemTarjeta = (item: ItemFormulario) => {
             const bloqueado = situacion ? esBloqueado(item, situacion) : false;
             const tope = situacion ? topeValor(item, situacion) : 0;
             const valorTexto = item.valor.trim();
@@ -1503,7 +1426,132 @@ export default function PantallaConfirmando({ navigation }: Props) {
 
               </View>
             );
-          })}
+  };
+
+  // Sin borde inferior: la barra de tabs ya suma ese inset (si no, queda
+  // doble con los 3 botones de Android).
+  return (
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <EvitarTeclado>
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <EncabezadoRegistro
+            titulo={esRemision ? 'Confirmar remisión' : 'Confirmar cantidades'}
+            onVolver={cancelarConfirmacion}
+            volverDeshabilitado={cargando}
+          />
+          <PasosRegistro actual={2} />
+
+          <View style={[styles.tarjeta, estilosDoc.tarjeta]}>
+            {/* El numero del documento es lo primero que se busca: va grande. */}
+            <View style={estilosDoc.encabezado}>
+              <View style={estilosDoc.iconoDocumento}>
+                <Ionicons
+                  name={situacion === 'nueva' ? 'document-outline' : 'refresh-outline'}
+                  size={22}
+                  color={ACENTO}
+                />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={estilosDoc.numero} numberOfLines={1} adjustsFontSizeToFit>
+                  {documentoIdentificado
+                    ? formatearIdentificador(documentoIdentificado.tipo, documentoIdentificado.indicativo_numero) ??
+                      documentoIdentificado.tipo
+                    : 'Documento'}
+                </Text>
+                <Text style={estilosDoc.titulo}>
+                  {situacion === 'nueva' ? 'Documento nuevo' : 'Ya estaba registrado'}
+                </Text>
+              </View>
+            </View>
+            {estadoFinal || esFaia ? (
+              <View style={estilosDoc.badges}>
+                {estadoFinal ? (
+                  <View style={[estilosDoc.pill, { backgroundColor: ESTADO_INFO[estadoFinal].fondo }]}>
+                    <Ionicons name={ESTADO_INFO[estadoFinal].icono} size={13} color={ESTADO_INFO[estadoFinal].color} />
+                    <Text style={[estilosDoc.pillTexto, { color: ESTADO_INFO[estadoFinal].color }]}>
+                      {ESTADO_INFO[estadoFinal].texto}
+                    </Text>
+                  </View>
+                ) : null}
+                {esFaia ? (
+                  <View style={[estilosDoc.pill, { backgroundColor: 'rgba(245,197,66,0.14)' }]}>
+                    <Text style={[estilosDoc.pillTexto, { color: ACENTO }]}>FAIA</Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+            <Text style={estilosDoc.explicacion}>
+              {situacion === 'nueva'
+                ? 'Es la primera vez que se procesa. Indica cuánto quedó pendiente de cada producto.'
+                : documentoCompleto
+                  ? 'Ya se entregó todo lo de este documento.'
+                  : itemsBodega.length === 0
+                  ? 'Esta factura no tiene productos de bodega. Si entregaste alguno, ábrelo en "Otros productos" y carga la cantidad.'
+                  : 'Este documento ya existía y todavía le queda algo pendiente. Carga cuánto entregaste hoy de cada producto.'}
+            </Text>
+            {/* Nota a nivel documento completo -- distinta de la nota por
+                producto (ver mas abajo, dentro de cada item). Toda la fila
+                abre el modal del editor; el icono a la izquierda y el texto de
+                vista previa a la derecha son la misma accion. */}
+            <Pressable
+              style={({ pressed }) => [estilosDoc.notaGeneralFila, pressed && { opacity: 0.85 }]}
+              onPress={() => setNotaGeneralAbierta(true)}
+            >
+              <Ionicons
+                name={notaGeneral.trim() ? 'document-text' : 'document-text-outline'}
+                size={18}
+                color={notaGeneral.trim() ? ACENTO : NEUTRAL_400}
+              />
+              <Text style={[styles.notaPreview, estilosDoc.notaGeneralTexto]} numberOfLines={2}>
+                {notaGeneral.trim() ? notaGeneral : 'Agregar nota general (opcional)'}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={NEUTRAL_500} />
+            </Pressable>
+          </View>
+
+          {esRemision && situacion !== null && !cargando && itemsBodega.some((item) => !esBloqueado(item, situacion)) ? (
+            <Pressable
+              onPress={confirmarSeEntregoTodo}
+              style={({ pressed }) => [styles.boton, styles.botonPrimario, pressed && styles.botonPresionado]}
+            >
+              <ContenidoBoton color={TEXTO_SOBRE_ACENTO} icono="checkmark-done-outline" texto="Se entregó todo" />
+            </Pressable>
+          ) : null}
+
+          {itemsBodega.map(renderItemTarjeta)}
+
+          {/* Productos de la factura que no son de bodega: plegados. Si el
+              bodeguero registra una cantidad, el sistema aprende que ese
+              producto es de bodega. */}
+          {itemsOtros.length > 0 ? (
+            <View style={[styles.tarjeta, estilosItem.otrosCaja]}>
+              <Pressable
+                onPress={() => setOtrosAbiertos((v) => !v)}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: otrosAbiertos }}
+                style={({ pressed }) => [estilosItem.otrosCabecera, pressed && { opacity: 0.7 }]}
+              >
+                <Ionicons name="albums-outline" size={18} color={NEUTRAL_400} />
+                <Text style={[styles.previewSubtexto, { flex: 1 }]}>
+                  {`Otros productos de esta factura (${itemsOtros.length})`}
+                </Text>
+                <Ionicons name={otrosAbiertos ? 'chevron-up' : 'chevron-down'} size={18} color={NEUTRAL_500} />
+              </Pressable>
+              {otrosAbiertos ? (
+                <>
+                  <Text style={styles.previewSubtexto}>
+                    Normalmente no pasan por bodega. Si entregaste alguno, carga la cantidad: desde entonces se
+                    tratará como producto de bodega.
+                  </Text>
+                  {itemsOtros.map(renderItemTarjeta)}
+                </>
+              ) : null}
+            </View>
+          ) : null}
 
           {items.length === 0 ? (
             <View style={[styles.tarjeta, styles.filaConIcono]}>
@@ -1961,6 +2009,8 @@ const estilosDoc = StyleSheet.create({
 // secundarios y el resaltado del check "todo entregado" / error de tope.
 const estilosItem = StyleSheet.create({
   tarjeta: { borderWidth: 1.5 },
+  otrosCaja: { gap: 12, opacity: 0.95 },
+  otrosCabecera: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   tarjetaCompleta: { borderColor: 'rgba(52,211,153,0.35)' },
   tarjetaError: { borderColor: 'rgba(248,113,113,0.45)' },
   filaAcciones: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

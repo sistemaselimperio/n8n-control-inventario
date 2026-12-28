@@ -111,6 +111,9 @@ export interface ItemEntrega {
   // Remisiones: lo entrego otra bodega (no esta).
   entregado_en_otra_bodega?: boolean;
   entregado_por_nombre?: string | null;
+  // false = "otro producto" de una factura de SysCafe: no cuenta como
+  // pendiente. Ausente (backend viejo) se trata como true.
+  es_bodega?: boolean;
 }
 
 export interface ResultadoEnvio {
@@ -462,6 +465,8 @@ export interface PendienteSyscafe {
   total_pendiente: number;
   n_items: number;
   primer_item: string | null;
+  // true: la factura no tiene productos de bodega (solo sale al buscar por numero).
+  sin_bodega?: boolean;
 }
 
 /** Lista las facturas de SysCafe pendientes; `q` filtra por numero ("1665")

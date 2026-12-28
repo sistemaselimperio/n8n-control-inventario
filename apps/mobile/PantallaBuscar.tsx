@@ -255,7 +255,11 @@ export default function PantallaBuscar({ navigation }: Props) {
                 <View style={{ flex: 1, gap: 2 }}>
                   <Text style={estilosBuscar.filaTitulo}>{`${p.tipo} ${p.indicativo_numero}`}</Text>
                   <Text style={styles.previewSubtexto} numberOfLines={1}>
-                    {p.n_items > 1 ? `${p.n_items} productos` : p.primer_item || '1 producto'}
+                    {p.sin_bodega
+                      ? 'Sin productos de bodega'
+                      : p.n_items > 1
+                        ? `${p.n_items} productos`
+                        : p.primer_item || '1 producto'}
                   </Text>
                 </View>
                 <Text style={estilosBuscar.filaFecha}>{fechaCorta(p.capturado_at)}</Text>
