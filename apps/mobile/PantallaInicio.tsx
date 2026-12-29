@@ -2,10 +2,9 @@
 // PantallaEntrada.tsx). Pantalla informativa para la seccion en sesion:
 //   - barra con saludo, fecha y conexion con el backend;
 //   - ficha en degradado (colores del logo, MARCA en vidrio.tsx) con la
-//     seccion, su sede, Salir y las cifras: despachos y remisiones de hoy y
-//     facturas de SysCafe por despachar;
+//     seccion, su sede, Salir y las cifras: despachos y remisiones de hoy;
 //   - boton "Registrar despacho" (va directo a la camara);
-//   - lista de las facturas por despachar mas antiguas (toca -> Buscar);
+//   - acceso directo "Consultar factura" (sin consultas al servidor);
 //   - consejo del dia, soporte y version instalada.
 // Sin animaciones: los celulares de bodega son de gama baja.
 //
@@ -32,8 +31,7 @@ import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/n
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Updates from 'expo-updates';
 
-import { API_BASE_URL, fetchResumenHoy, listarPendientesSyscafe, type PendienteSyscafe } from './api';
-import { TIPOS_REMISION } from './SelectorTipoNumero';
+import { API_BASE_URL, fetchResumenHoy } from './api';
 import { lugarSesion, tieneAcceso, useSesion } from './SesionContext';
 import {
   FUENTE_BODY,
@@ -101,7 +99,7 @@ const CONSEJOS: { area: AreaConsejo; icono: keyof typeof Ionicons.glyphMap; text
   { area: 'general', icono: 'cloud-offline-outline', texto: 'Si ves «Sin conexión al servidor», espera a tener señal antes de enviar.' },
   { area: 'despachos', icono: 'scan-outline', texto: 'Antes de confirmar, revisa que el número de factura detectado coincida con el del papel.' },
   { area: 'general', icono: 'log-out-outline', texto: 'Cierra sesión al terminar tu turno para que nadie trabaje con tu usuario.' },
-  { area: 'despachos', icono: 'create-outline', texto: 'Si la lectura automática se equivocó en un producto, corrige el nombre antes de confirmar.' },
+  { area: 'despachos', icono: 'create-outline', texto: 'Si un producto no se entrega, toca su ícono ⊖ e indica la cantidad y el motivo.' },
   { area: 'general', icono: 'rainy-outline', texto: 'Si va a llover, cubre la carga antes de que el vehículo salga de la bodega.' },
   { area: 'despachos', icono: 'layers-outline', texto: 'Si la entrega es parcial, registra solo lo que sale hoy: lo pendiente queda abierto para la próxima.' },
   { area: 'despachos', icono: 'search-outline', texto: 'Si no tienes la foto a mano, puedes buscar la factura por su número para actualizarla.' },
@@ -266,14 +264,11 @@ function ConsejoDelDia() {
 
 type Resumen = { despachos: number; remisiones: number };
 
-// Lo registrado hoy por la seccion en su sede y las facturas de SysCafe por
-// despachar. Se recarga cada vez que se vuelve a Inicio; lo que falle queda
+// Lo registrado hoy por la seccion en su sede. Se recarga cada vez que se vuelve a Inicio; lo que falle queda
 // en null (se muestra "--") sin tapar lo demas.
 function useDatosInicio() {
   const { sesion } = useSesion();
   const [resumen, setResumen] = useState<Resumen | null>(null);
-  const [pendientes, setPendientes] = useState<PendienteSyscafe[] | null>(null);
-  const [actualizado, setActualizado] = useState<Date | null>(null);
 
   const cargar = useCallback(() => {
     let vigente = true;
@@ -282,39 +277,14 @@ function useDatosInicio() {
         .then((r) => vigente && setResumen(r))
         .catch(() => vigente && setResumen(null));
     }
-    listarPendientesSyscafe(undefined, LIMITE_PENDIENTES)
-      .then((lista) => {
-        if (!vigente) return;
-        // Las remisiones se despachan en su propia pestana; aqui solo facturas.
-        setPendientes(lista.filter((p) => !TIPOS_REMISION.includes(p.tipo)));
-        setActualizado(new Date());
-      })
-      .catch(() => vigente && setPendientes(null));
     return () => {
       vigente = false;
     };
   }, [sesion]);
 
   useFocusEffect(cargar);
-  return { resumen, pendientes, actualizado, recargar: cargar };
+  return { resumen, recargar: cargar };
 }
-
-// "hace 5 min", "hace 2 h", "ayer", "hace 3 días".
-function haceCuanto(iso: string, ahora: Date): string {
-  const min = Math.max(0, Math.round((ahora.getTime() - new Date(iso).getTime()) / 60000));
-  if (min < 1) return 'ahora';
-  if (min < 60) return `hace ${min} min`;
-  const horas = Math.round(min / 60);
-  if (horas < 24) return `hace ${horas} h`;
-  const dias = Math.round(horas / 24);
-  return dias === 1 ? 'ayer' : `hace ${dias} días`;
-}
-
-const MAX_PENDIENTES_INICIO = 4;
-// Tope del backend: con esta cantidad la cifra se muestra como "100+".
-const LIMITE_PENDIENTES = 100;
-const cuentaPendientes = (n: number) => (n >= LIMITE_PENDIENTES ? `${LIMITE_PENDIENTES}+` : String(n));
-const unidades = (n: number) => `${n.toLocaleString('es-CO')} und`;
 
 // Una cifra del dia: numero grande, etiqueta debajo.
 function Cifra({ numero, etiqueta, icono, destacada }: { numero: number | string | null; etiqueta: string; icono: keyof typeof Ionicons.glyphMap; destacada?: boolean }) {
@@ -336,7 +306,7 @@ export default function PantallaInicio() {
   const [conexion, setConexion] = useState<EstadoConexion>('verificando');
   const { sesion, cerrarSesion } = useSesion();
   const lugar = lugarSesion(sesion);
-  const { resumen, pendientes, actualizado } = useDatosInicio();
+  const { resumen } = useDatosInicio();
   const conRemisiones = tieneAcceso(sesion, 'Remisiones');
 
   // El celular lo comparte la seccion: al terminar se cierra la sesion para
@@ -378,17 +348,12 @@ export default function PantallaInicio() {
 
   const { texto: textoSaludo, icono: iconoSaludo } = saludo(ahora.getHours());
   const fecha = `${DIAS[ahora.getDay()]} ${ahora.getDate()} de ${MESES[ahora.getMonth()]}`;
-  const unidadesPendientes = pendientes?.reduce((suma, p) => suma + p.total_pendiente, 0) ?? null;
-  // Las mas antiguas primero: son las que llevan mas tiempo esperando.
-  const pendientesVisibles = pendientes
-    ? [...pendientes].sort((a, b) => a.capturado_at.localeCompare(b.capturado_at)).slice(0, MAX_PENDIENTES_INICIO)
-    : [];
 
   const irCaptura = () => {
     vibrar.seleccion();
     navegacion.navigate('Despachos', { screen: 'Captura' });
   };
-  const irPendientes = () => {
+  const irConsulta = () => {
     vibrar.seleccion();
     navegacion.navigate('Despachos', { screen: 'Buscar' });
   };
@@ -445,7 +410,6 @@ export default function PantallaInicio() {
           <View style={estilos.cifras}>
             <Cifra numero={resumen?.despachos ?? null} etiqueta="Despachos hoy" icono="cube-outline" />
             {conRemisiones ? <Cifra numero={resumen?.remisiones ?? null} etiqueta="Remisiones hoy" icono="document-text-outline" /> : null}
-            <Cifra numero={pendientes ? cuentaPendientes(pendientes.length) : null} etiqueta="Facturas por despachar" icono="time-outline" destacada />
           </View>
         </LinearGradient>
 
@@ -474,66 +438,18 @@ export default function PantallaInicio() {
           <Text style={estilos.botonPrincipalTexto}>Registrar despacho</Text>
         </Pressable>
 
-        {/* Facturas de SysCafe que esperan despacho. */}
-        <View style={estilos.seccion}>
-          <View style={estilos.seccionCabecera}>
-            <View style={{ flex: 1 }}>
-              <Text style={estilos.seccionTitulo} accessibilityRole="header">
-                Por despachar
-              </Text>
-              <Text style={estilos.seccionSub}>
-                {pendientes === null
-                  ? 'No se pudo cargar la lista'
-                  : pendientes.length === 0
-                    ? 'Nada pendiente de SysCafé'
-                    : `${cuentaPendientes(pendientes.length)} ${pendientes.length === 1 ? 'factura' : 'facturas'} · ${unidades(unidadesPendientes ?? 0)}${pendientes.length >= LIMITE_PENDIENTES ? '+' : ''} pendientes`}
-                {actualizado ? ` · ${haceCuanto(actualizado.toISOString(), ahora) === 'ahora' ? 'al día' : `revisado ${haceCuanto(actualizado.toISOString(), ahora)}`}` : ''}
-              </Text>
-            </View>
-            {pendientes && pendientes.length > 0 ? (
-              <Pressable onPress={irPendientes} hitSlop={8} accessibilityRole="button" style={({ pressed }) => [estilos.verTodas, pressed && estilos.presionado]}>
-                <Text style={estilos.verTodasTexto}>Ver todas</Text>
-                <Ionicons name="chevron-forward" size={16} color={MARCA.oro} />
-              </Pressable>
-            ) : null}
-          </View>
-
-          {pendientesVisibles.length > 0 ? (
-            <View style={[estilos.tarjeta, estilos.lista]}>
-              {pendientesVisibles.map((p, i) => (
-                <Pressable
-                  key={p.id}
-                  onPress={irPendientes}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${p.tipo} ${p.indicativo_numero}, ${unidades(p.total_pendiente)} pendientes, ${haceCuanto(p.capturado_at, ahora)}`}
-                  style={({ pressed }) => [estilos.filaPendiente, i > 0 && estilos.filaSeparada, pressed && estilos.presionado]}
-                >
-                  <View style={estilos.chipTipo}>
-                    <Text style={estilos.chipTipoTexto}>{p.tipo}</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={estilos.pendienteNumero} numberOfLines={1}>
-                      {p.indicativo_numero}
-                    </Text>
-                    <Text style={estilos.pendienteDetalle} numberOfLines={1}>
-                      {p.primer_item ?? 'Sin productos'}
-                      {p.n_items > 1 ? ` y ${p.n_items - 1} más` : ''}
-                    </Text>
-                  </View>
-                  <View style={estilos.pendienteLado}>
-                    <Text style={estilos.pendienteUnidades}>{unidades(p.total_pendiente)}</Text>
-                    <Text style={estilos.pendienteHace}>{haceCuanto(p.capturado_at, ahora)}</Text>
-                  </View>
-                </Pressable>
-              ))}
-            </View>
-          ) : pendientes !== null ? (
-            <View style={[estilos.tarjeta, estilos.vacio]}>
-              <Ionicons name="checkmark-done-outline" size={22} color="#34d399" />
-              <Text style={estilos.vacioTexto}>Todo al día: no hay facturas de SysCafé esperando despacho.</Text>
-            </View>
-          ) : null}
-        </View>
+        {/* Acceso directo, sin consultas al servidor: buscar una factura por
+            su numero cuando no se tiene la foto a mano. */}
+        <Pressable
+          onPress={irConsulta}
+          accessibilityRole="button"
+          accessibilityLabel="Consultar factura por número"
+          style={({ pressed }) => [estilos.botonSecundario, pressed && estilos.presionado]}
+        >
+          <Ionicons name="search" size={20} color={MARCA.oro} />
+          <Text style={estilos.botonSecundarioTexto}>Consultar factura</Text>
+          <Ionicons name="chevron-forward" size={18} color={NEUTRAL_400} />
+        </Pressable>
 
         <ConsejoDelDia />
 
@@ -634,13 +550,18 @@ const estilos = StyleSheet.create({
     overflow: 'hidden',
   },
   botonPrincipalTexto: { color: MARCA.tinta, fontSize: 18, fontFamily: FUENTE_DISPLAY },
-
-  seccion: { gap: 10, marginTop: 4 },
-  seccionCabecera: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, paddingHorizontal: 2 },
-  seccionTitulo: { color: TEXTO_PRIMARIO, fontSize: 19, fontFamily: FUENTE_DISPLAY },
-  seccionSub: { color: NEUTRAL_400, fontSize: 13, fontFamily: FUENTE_BODY, marginTop: 2 },
-  verTodas: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 36 },
-  verTodasTexto: { color: MARCA.oro, fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
+  botonSecundario: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 18,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
+  botonSecundarioTexto: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 16, fontFamily: FUENTE_BODY_BOLD },
 
   tarjeta: {
     borderRadius: 20,
@@ -648,25 +569,6 @@ const estilos = StyleSheet.create({
     borderWidth: 1,
     borderColor: BORDE_SUPERFICIE,
   },
-  lista: { paddingHorizontal: 14 },
-  filaPendiente: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
-  filaSeparada: { borderTopWidth: 1, borderTopColor: BORDE_SUPERFICIE },
-  chipTipo: {
-    minWidth: 48,
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 10,
-    backgroundColor: 'rgba(96,165,250,0.14)',
-  },
-  chipTipoTexto: { color: '#93c5fd', fontSize: 13, fontFamily: FUENTE_BODY_BOLD },
-  pendienteNumero: { color: TEXTO_PRIMARIO, fontSize: 16, fontFamily: FUENTE_BODY_BOLD, fontVariant: ['tabular-nums'] },
-  pendienteDetalle: { color: NEUTRAL_400, fontSize: 13, fontFamily: FUENTE_BODY },
-  pendienteLado: { alignItems: 'flex-end', gap: 2 },
-  pendienteUnidades: { color: MARCA.oro, fontSize: 14.5, fontFamily: FUENTE_BODY_BOLD, fontVariant: ['tabular-nums'] },
-  pendienteHace: { color: NEUTRAL_400, fontSize: 12, fontFamily: FUENTE_BODY },
-  vacio: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 },
-  vacioTexto: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 14, fontFamily: FUENTE_BODY },
 
   avisoSinConexion: {
     flexDirection: 'row',
