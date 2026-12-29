@@ -15,7 +15,7 @@ import SelectorTipoNumero, { tiposPorFlujo } from './SelectorTipoNumero';
 import {
   ACENTO,
   ContenidoBoton,
-  NEUTRAL_400,
+  NEUTRAL_800,
   NEUTRAL_700,
   styles,
   TEXTO_PRIMARIO,
@@ -123,12 +123,24 @@ export default function PantallaBuscar({ navigation }: Props) {
         >
           <HeaderEntrega />
 
-          {/* Titulo compacto de la pantalla. Solo informativo, no toca estado. */}
+          {/* Encabezado: volver a la izquierda y el titulo de la pantalla. */}
           <View style={estilosBuscar.titulo}>
-            <Ionicons name="receipt-outline" size={20} color={ACENTO} />
-            <Text style={estilosBuscar.tituloTexto}>{esRemision ? 'Consultar remisión' : 'Consultar factura'}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Volver"
+              hitSlop={6}
+              style={({ pressed }) => [estilosBuscar.botonVolver, pressed && styles.botonPresionado]}
+              onPress={reiniciar}
+            >
+              <Ionicons name="chevron-back" size={22} color={TEXTO_PRIMARIO} />
+            </Pressable>
+            <View style={{ flex: 1 }}>
+              <Text style={estilosBuscar.tituloTexto}>{esRemision ? 'Consultar remisión' : 'Consultar factura'}</Text>
+              <Text style={styles.previewSubtexto}>Elija el tipo y escriba el número</Text>
+            </View>
           </View>
 
+          <View style={[styles.tarjeta, estilosBuscar.tarjeta]}>
           <SelectorTipoNumero
             tipo={tipoBusqueda}
             setTipo={setTipoBusqueda}
@@ -138,7 +150,28 @@ export default function PantallaBuscar({ navigation }: Props) {
             setNumero={setIndicativoBusqueda}
             tipos={tiposVisibles}
             permitirOtro={false}
+            conTarjetas={false}
+            onEnviar={() => {
+              if (puedeBuscar) buscarFactura();
+            }}
           />
+
+          <Pressable
+            disabled={!puedeBuscar}
+            accessibilityRole="button"
+            accessibilityLabel="Buscar"
+            style={({ pressed }) => [
+              styles.boton,
+              styles.botonPrimario,
+              estilosBuscar.botonPrincipal,
+              !puedeBuscar && styles.botonDeshabilitado,
+              pressed && puedeBuscar && styles.botonPresionado,
+            ]}
+            onPress={() => buscarFactura()}
+          >
+            <ContenidoBoton color={TEXTO_SOBRE_ACENTO} icono="search-outline" texto={cargando ? 'Buscando...' : 'Buscar'} />
+          </Pressable>
+          </View>
 
           {cargando ? (
             <View style={[styles.tarjeta, styles.estadoBox]}>
@@ -152,32 +185,6 @@ export default function PantallaBuscar({ navigation }: Props) {
             </View>
           ) : null}
 
-          <View style={estilosBuscar.accionesFila}>
-            <Pressable
-              disabled={!puedeBuscar}
-              accessibilityRole="button"
-              accessibilityLabel="Buscar"
-              style={({ pressed }) => [
-                styles.boton,
-                styles.botonPrimario,
-                estilosBuscar.botonPrincipal,
-                !puedeBuscar && styles.botonDeshabilitado,
-                pressed && puedeBuscar && styles.botonPresionado,
-              ]}
-              onPress={() => buscarFactura()}
-            >
-              <ContenidoBoton color={TEXTO_SOBRE_ACENTO} icono="search-outline" texto={cargando ? 'Buscando...' : 'Buscar'} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Volver"
-              style={({ pressed }) => [styles.boton, estilosBuscar.botonVolver, pressed && styles.botonPresionado]}
-              onPress={reiniciar}
-            >
-              <Ionicons name="chevron-back-outline" size={22} color={NEUTRAL_400} />
-            </Pressable>
-          </View>
-
         </ScrollView>
       </EvitarTeclado>
     </SafeAreaView>
@@ -185,11 +192,18 @@ export default function PantallaBuscar({ navigation }: Props) {
 }
 
 const estilosBuscar = StyleSheet.create({
-  titulo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  tituloTexto: { color: TEXTO_PRIMARIO, fontSize: 18, fontFamily: 'SpaceGrotesk_700Bold' },
-  accionesFila: { flexDirection: 'row', gap: 10, alignItems: 'stretch' },
-  botonPrincipal: { flex: 1, paddingVertical: 14, minHeight: 48 },
-  botonVolver: { width: 52, minHeight: 48, justifyContent: 'center', paddingVertical: 0 },
+  titulo: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  tituloTexto: { color: TEXTO_PRIMARIO, fontSize: 20, fontFamily: 'SpaceGrotesk_700Bold' },
+  tarjeta: { gap: 16 },
+  botonPrincipal: { paddingVertical: 14, minHeight: 52 },
+  botonVolver: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 22,
+    backgroundColor: NEUTRAL_800,
+  },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',

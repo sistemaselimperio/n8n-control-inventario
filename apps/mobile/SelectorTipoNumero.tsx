@@ -35,6 +35,8 @@ type Props = {
   // Placeholder del input de numero.
   placeholderNumero?: string;
   editable?: boolean;
+  // Accion del boton "buscar" del teclado (opcional).
+  onEnviar?: () => void;
 };
 
 export default function SelectorTipoNumero({
@@ -49,6 +51,7 @@ export default function SelectorTipoNumero({
   conTarjetas = true,
   placeholderNumero = 'Ej: 10254',
   editable = true,
+  onEnviar,
 }: Props) {
   // Funcion y no componente anidado: un componente definido aca se
   // remontaria en cada render y el TextInput perderia el foco al teclear.
@@ -63,10 +66,13 @@ export default function SelectorTipoNumero({
           <Ionicons name="pricetags-outline" size={15} color={NEUTRAL_400} />
           <Text style={styles.etiquetaSeccion}>Tipo de documento</Text>
         </View>
+        {/* Sin tarjetas (pantalla compacta) los chips se envuelven en filas
+            para verse todos sin desplazar; con tarjetas, scroll horizontal. */}
         <ScrollView
-          horizontal
+          horizontal={conTarjetas}
+          scrollEnabled={conTarjetas}
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.selectorSedesContenido}
+          contentContainerStyle={conTarjetas ? styles.selectorSedesContenido : estilos.chipsEnvueltos}
         >
           {tipos.map((t) => {
             const activo = !tipoCustom && tipo === t;
@@ -123,8 +129,10 @@ export default function SelectorTipoNumero({
             placeholder={placeholderNumero}
             placeholderTextColor={NEUTRAL_500}
             keyboardType="number-pad"
+            returnKeyType="search"
+            onSubmitEditing={onEnviar}
             editable={editable}
-            style={[styles.inputCantidad, estilos.inputConIconoTexto]}
+            style={[styles.inputCantidad, estilos.inputConIconoTexto, !conTarjetas && estilos.inputNumeroGrande]}
           />
         </View>
         </>
@@ -139,4 +147,6 @@ const estilos = StyleSheet.create({
   inputConIcono: { position: 'relative', justifyContent: 'center' },
   inputIcono: { position: 'absolute', left: 14, zIndex: 1 },
   inputConIconoTexto: { paddingLeft: 40 },
+  chipsEnvueltos: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  inputNumeroGrande: { fontSize: 22, paddingVertical: 14, letterSpacing: 1 },
 });
