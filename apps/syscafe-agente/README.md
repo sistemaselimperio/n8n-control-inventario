@@ -2,7 +2,7 @@
 
 Corre en el PC de la oficina. Lee SysCafé y envía al backend **todas** las facturas nuevas de los tipos configurados,
 con todos sus productos, para que queden pre-creadas como entregas pendientes; el bodeguero solo toma la foto y confirma cantidades.
-Cada producto viaja con `unidad` y `sugerido_bodega` (unidad de bodega o excepción vigente). El backend decide cuáles cuentan como
+Cada producto viaja con `unidad`, `grupo`, `subgrupo` y `sugerido_bodega` (regla de bodega: unidad, grupo/subgrupo o peso >= 10 kg en la descripción, o excepción vigente; el detalle está en `docs/architecture.md`). `grupo` y `subgrupo` se leen de `ARTICULO.DBF` y se guardan en `articulos_cache.json`; un caché sin esos campos se relee una vez. El backend decide cuáles cuentan como
 pendientes de bodega; los demás quedan como "otros productos" que el bodeguero puede registrar (y así el sistema aprende la excepción).
 Solo se envían facturas nuevas hacia adelante: no se reenvían las que antes se descartaban.
 

@@ -1,5 +1,6 @@
 """Cache local de ARTICULO.DBF: leerlo por la VPN tarda ~30 s, asi que se lee
 completo a lo sumo una vez al dia (o si aparece una referencia nueva, con pausa)."""
+import json
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -17,8 +18,11 @@ class TablaArticulos:
         self.total = 2
 
     def leer(self, desde, hasta):
-        yield 0, {"REFERENCIA": "A1 ", "DETALLE": "ARROZ", "UNIDAD": "BULTO", "_borrado": False}
+        yield 0, {"REFERENCIA": "A1 ", "DETALLE": "ARROZ", "UNIDAD": "BULTO", "GRUPO": "00000003", "SUBGRUPO": "G3F", "_borrado": False}
         yield 1, {"REFERENCIA": "B2", "DETALLE": "VIEJO", "UNIDAD": "KILO", "_borrado": True}
+
+
+ARROZ = {"detalle": "ARROZ", "unidad": "BULTO", "grupo": "00000003", "subgrupo": "G3F"}
 
 
 def preparar(tmp_path, monkeypatch):
@@ -30,8 +34,8 @@ def preparar(tmp_path, monkeypatch):
 def test_segunda_consulta_del_dia_no_vuelve_a_leer_syscafe(tmp_path, monkeypatch):
     preparar(tmp_path, monkeypatch)
     t = datetime(2026, 12, 26, 9, 0)
-    assert ag.cargar_articulos(tmp_path, {"A1"}, t) == {"A1": {"detalle": "ARROZ", "unidad": "BULTO"}}
-    assert ag.cargar_articulos(tmp_path, {"A1"}, t + timedelta(hours=3)) == {"A1": {"detalle": "ARROZ", "unidad": "BULTO"}}
+    assert ag.cargar_articulos(tmp_path, {"A1"}, t) == {"A1": ARROZ}
+    assert ag.cargar_articulos(tmp_path, {"A1"}, t + timedelta(hours=3)) == {"A1": ARROZ}
     assert TablaArticulos.lecturas == 1
 
 
@@ -58,6 +62,19 @@ def test_borrados_no_entran_y_sin_referencias_no_lee(tmp_path, monkeypatch):
     assert ag.cargar_articulos(tmp_path, set(), t) == {}
     assert TablaArticulos.lecturas == 0
     assert ag.cargar_articulos(tmp_path, {"B2"}, t) == {}
+
+
+def test_cache_en_formato_viejo_sin_grupo_se_relee_una_vez(tmp_path, monkeypatch):
+    preparar(tmp_path, monkeypatch)
+    t = datetime(2026, 12, 26, 9, 0)
+    (tmp_path / "articulos_cache.json").write_text(
+        json.dumps({"leido_en": t.isoformat(), "articulos": {"A1": {"detalle": "ARROZ", "unidad": "BULTO"}}}),
+        encoding="utf-8",
+    )
+    assert ag.cargar_articulos(tmp_path, {"A1"}, t + timedelta(minutes=1)) == {"A1": ARROZ}
+    assert TablaArticulos.lecturas == 1  # se relee aunque sea del mismo dia y sin pausa
+    ag.cargar_articulos(tmp_path, {"A1"}, t + timedelta(minutes=2))
+    assert TablaArticulos.lecturas == 1  # el formato nuevo ya no es viejo
 
 
 def test_carpeta_base_es_la_del_script_si_tiene_config(tmp_path):

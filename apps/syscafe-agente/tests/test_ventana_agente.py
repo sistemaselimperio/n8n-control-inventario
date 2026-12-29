@@ -240,7 +240,7 @@ def test_factura_lista_se_envia_a_los_10_segundos_no_antes(entorno):
     assert len(con_facturas) == 1
     t, cuerpo = con_facturas[0]
     assert t == 10.0
-    assert cuerpo["facturas"][0]["items"] == [{"referencia": "A1", "descripcion": "ARROZ", "cantidad": 2, "unidad": "BULTO", "sugerido_bodega": True}]
+    assert cuerpo["facturas"][0]["items"] == [{"referencia": "A1", "descripcion": "ARROZ", "cantidad": 2, "unidad": "BULTO", "grupo": "", "subgrupo": "", "sugerido_bodega": True}]
     assert "FEI-123" not in estado["pendientes"]
     assert len([c for _, c in entorno["posts"] if not c["facturas"]]) == 1  # un latido en el primer tick
 

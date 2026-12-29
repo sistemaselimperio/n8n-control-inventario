@@ -5,8 +5,8 @@ archivo se abre unicamente con "rb"; nunca se escribe, bloquea ni renombra nada
 dentro de la carpeta de SysCafe, y nunca se lista el directorio: los archivos
 se abren por nombre) y envia al backend todas las facturas nuevas de los tipos
 configurados, con todos sus productos, para que queden pre-creadas como entregas
-pendientes. Cada producto lleva `sugerido_bodega` (unidad de bodega o excepcion)
-y su `unidad`; el backend decide cuales cuentan como pendientes de bodega y los
+pendientes. Cada producto lleva `sugerido_bodega` (regla de bodega: unidad, grupo/
+subgrupo o peso, o excepcion) y su `unidad`, `grupo` y `subgrupo`; el backend decide cuales cuentan como pendientes de bodega y los
 demas quedan como "otros productos" que el bodeguero puede registrar.
 
 Solo usa la biblioteca estandar. Cada lanzamiento del Programador de tareas (cada 1 minuto) revisa durante una
@@ -30,6 +30,7 @@ from __future__ import annotations  # anotaciones modernas tambien en Python 3.8
 import argparse
 import json
 import os
+import re
 import struct
 import sys
 import time
@@ -134,11 +135,64 @@ def clave_doc(tipo: str, numero: str) -> str:
     return f"{str(tipo).strip().upper()}-{normalizar_numero(numero)}"
 
 
-def es_de_bodega(unidad: str, referencia: str, excepciones) -> bool:
-    """Producto de bodega: unidad de bodega, o referencia en la lista de excepciones del backend."""
+# Regla "bodega por regla" (unidad O grupo/subgrupo O peso). Es la misma de
+# apps/backend/app/services/es_bodega.py: este agente es autonomo (solo biblioteca
+# estandar), asi que si algo cambia aqui hay que cambiarlo alla y en las dos pruebas.
+SUBGRUPOS_BODEGA = {"G3A", "G3B", "G3C", "G3E", "G3F", "G3H"}  # cerdos, aves, ganado, peces, sales, equinos
+GRUPO_ANTIGUO_BODEGA = "00000003"  # grupo viejo de concentrados y sales
+PESO_MINIMO_KG = 10.0
+_P = r"(?<![A-Z0-9])"  # inicio de palabra
+_F = r"(?![A-Z0-9])"  # fin de palabra
+_UNIDAD_KG = r"(?:KGS?|KLS?|KILOS?|K)"
+_LIQUIDO = re.compile(
+    _P + r"(?:LTS?|LTR|LTRS|LITROS?|ML|CC|GALON|GALONES)" + _F
+    + r"|\d\s*(?:LTS?|LTRS?|LITROS?)" + _F
+)
+_ACCESORIO = re.compile(_P + r"(?:VASO|MEDIDOR)" + _F)
+_OBSOLETO = re.compile(r"NO\s+FACTURAR|" + _P + r"N/F" + _F + r"|" + _P + r"NO/F" + _F + r"|\*\*|ELIMINADO")
+# "X 25KG", "* 40 KILOS", "X 12.5KG": el numero va justo despues de X o * (la X no puede ir pegada a letras).
+_PESO_CON_X = re.compile(r"(?:" + _P + r"X|\*)\s*(\d{1,4}(?:[.,]\d+)?)\s*" + _UNIDAD_KG + _F)
+# Numero suelto de 2 a 4 digitos como palabra aparte ("FERTILIZANTE 50 KG"); no "NPK20 KL" ni "(1.59 KG)".
+_PESO_SUELTO = re.compile(r"(?<![A-Z0-9.,])(\d{2,4})\s*(?:KGS?|KLS?|KILOS?)" + _F)
+
+
+def unidad_es_de_bodega(unidad: str) -> bool:
+    return (unidad or "").strip().upper() in UNIDADES_BODEGA
+
+
+def peso_en_kg(detalle: str):
+    """Mayor peso en kg que declara la descripcion, o None. Estricto: "X 3.5 LB (1.59 KG)" no da 59 ni 1.59."""
+    texto = (detalle or "").upper()
+    pesos = [float(m.group(1).replace(",", ".")) for m in _PESO_CON_X.finditer(texto)]
+    pesos += [float(m.group(1)) for m in _PESO_SUELTO.finditer(texto)]
+    return max(pesos) if pesos else None
+
+
+def es_bodega_por_regla(unidad: str, grupo: str, subgrupo: str, detalle: str) -> bool:
+    """Unidad de bodega; o subgrupo G3A/B/C/E/F/H o grupo 00000003 (salvo liquidos y accesorios);
+    o subgrupo/grupo G3x/G4x con >= 10 kg declarados y que no sea liquido. Las dos ultimas
+    reglas no aplican a articulos obsoletos (NO FACTURAR, N/F, NO/F, **, ELIMINADO)."""
+    if unidad_es_de_bodega(unidad):
+        return True
+    texto = (detalle or "").upper()
+    grupo = (grupo or "").strip().upper()
+    subgrupo = (subgrupo or "").strip().upper()
+    if _OBSOLETO.search(texto) or _LIQUIDO.search(texto):
+        return False
+    if (subgrupo in SUBGRUPOS_BODEGA or grupo == GRUPO_ANTIGUO_BODEGA) and not _ACCESORIO.search(texto):
+        return True
+    if subgrupo[:2] in ("G3", "G4") or grupo in ("G3", "G4"):
+        peso = peso_en_kg(detalle)
+        return peso is not None and peso >= PESO_MINIMO_KG
+    return False
+
+
+def es_de_bodega(unidad: str, referencia: str, excepciones, grupo: str = "", subgrupo: str = "",
+                 detalle: str = "") -> bool:
+    """Producto de bodega: regla (unidad, grupo/subgrupo o peso) o referencia en la lista de excepciones del backend."""
     if referencia in excepciones:
         return True
-    return (unidad or "").strip().upper() in UNIDADES_BODEGA
+    return es_bodega_por_regla(unidad, grupo, subgrupo, detalle)
 
 
 def es_linea_inventario(reg: dict) -> bool:
@@ -148,8 +202,9 @@ def es_linea_inventario(reg: dict) -> bool:
 def armar_items(lineas: list[dict], articulos: dict, excepciones) -> list[dict]:
     """Todos los productos de una factura. La salida viene como ARTCANT negativo: se
     suma por referencia, se invierte el signo y solo se conservan cantidades > 0.
-    `sugerido_bodega` aplica la regla de bodega (unidad o excepcion) y `unidad` va
-    aparte para que el backend pueda recalcular cuando cambien las excepciones."""
+    `sugerido_bodega` aplica la regla completa (unidad, grupo/subgrupo, peso o excepcion);
+    `unidad`, `grupo` y `subgrupo` van aparte para que el backend decida por su cuenta
+    y pueda recalcular cuando cambien las excepciones."""
     totales: dict[str, float] = {}
     for reg in lineas:
         if not es_linea_inventario(reg):
@@ -163,12 +218,17 @@ def armar_items(lineas: list[dict], articulos: dict, excepciones) -> list[dict]:
             continue
         art = articulos.get(ref) or {}
         unidad = (art.get("unidad") or "").strip().upper()
+        grupo = (art.get("grupo") or "").strip().upper()
+        subgrupo = (art.get("subgrupo") or "").strip().upper()
+        descripcion = (art.get("detalle") or "").strip() or ref
         items.append({
             "referencia": ref,
-            "descripcion": (art.get("detalle") or "").strip() or ref,
+            "descripcion": descripcion,
             "cantidad": cantidad,
             "unidad": unidad,
-            "sugerido_bodega": es_de_bodega(unidad, ref, excepciones),
+            "grupo": grupo,
+            "subgrupo": subgrupo,
+            "sugerido_bodega": es_de_bodega(unidad, ref, excepciones, grupo, subgrupo, descripcion),
         })
     return items
 
@@ -396,9 +456,10 @@ def leer_renglones(estado: dict, contab: Path, tipos: list[str], ahora: datetime
 
 
 def cargar_articulos(contab: Path, referencias: set[str], ahora: datetime | None = None) -> dict:
-    """Detalle y unidad de las referencias pedidas. ARTICULO.DBF por la VPN tarda ~30 s,
+    """Detalle, unidad, grupo y subgrupo de las referencias pedidas. ARTICULO.DBF por la VPN tarda ~30 s,
     asi que se lee completo y se guarda en RUTA_CACHE_ARTICULOS: se relee al cambiar el
-    dia, o si falta una referencia (producto nuevo) y ya pasaron MINUTOS_RELECTURA_ARTICULOS."""
+    dia, o si falta una referencia (producto nuevo) y ya pasaron MINUTOS_RELECTURA_ARTICULOS.
+    Un cache del formato anterior (sin grupo/subgrupo) se considera vencido y se relee una vez."""
     if not referencias:
         return {}
     ahora = ahora or datetime.now()
@@ -409,6 +470,8 @@ def cargar_articulos(contab: Path, referencias: set[str], ahora: datetime | None
         leido_en = None
     del_dia = leido_en is not None and leido_en.date() == ahora.date()
     catalogo = cache.get("articulos", {}) if del_dia else {}
+    if not all("grupo" in a and "subgrupo" in a for a in catalogo.values()):
+        del_dia, catalogo = False, {}  # formato anterior: se relee una vez
     faltan = referencias - catalogo.keys()
     pausa_vencida = leido_en is None or ahora - leido_en > timedelta(minutes=MINUTOS_RELECTURA_ARTICULOS)
     if not del_dia or (faltan and pausa_vencida):
@@ -417,7 +480,10 @@ def cargar_articulos(contab: Path, referencias: set[str], ahora: datetime | None
         for _, r in tabla.leer(0, tabla.total):
             ref = str(r.get("REFERENCIA", "")).strip()
             if ref and not r["_borrado"]:
-                catalogo[ref] = {"detalle": r.get("DETALLE", ""), "unidad": r.get("UNIDAD", "")}
+                catalogo[ref] = {
+                    "detalle": r.get("DETALLE", ""), "unidad": r.get("UNIDAD", ""),
+                    "grupo": r.get("GRUPO") or "", "subgrupo": r.get("SUBGRUPO") or "",
+                }
         guardar_json(RUTA_CACHE_ARTICULOS, {"leido_en": ahora.isoformat(timespec="seconds"), "articulos": catalogo})
     return {ref: catalogo[ref] for ref in referencias if ref in catalogo}
 

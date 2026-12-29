@@ -3,6 +3,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import agente_entregas as ag  # noqa: E402
@@ -44,6 +46,77 @@ def test_excepcion_por_referencia_gana_sobre_la_unidad():
     assert ag.es_de_bodega("UND", "B2", {"B2"})
 
 
+# --- regla por grupo / subgrupo / peso (misma que backend/app/services/es_bodega.py) ---------
+
+
+@pytest.mark.parametrize(
+    "detalle, esperado",
+    [
+        ("REBROTE X 10 KG", 10.0),
+        ("REBROTE X KG", None),
+        ("RINGO ADULTOS X 30 KG", 30.0),
+        ("MIRRINGO ARENA X 10KG", 10.0),
+        ("AGILITY GRAN ADUL X 8 KG", 8.0),
+        ("SAL SOMEX MB CON SELENIO X 10 KG MOCHILA", 10.0),
+        ("ABONO * 40 KILOS", 40.0),
+        ("ABONO X 10KL", 10.0),
+        ("ABONO X 25K", 25.0),
+        ("ABONO X  46 KG", 46.0),
+        ("ABONO X 12.5KG", 12.5),
+        ("COMIDA X 3.5 LB (1.59 KG)", None),
+        ("NUTRIPLEX NPK20 KL", None),
+        ("FERTILIZANTE 50 KG", 50.0),
+    ],
+)
+def test_peso_en_kg_es_estricto(detalle, esperado):
+    assert ag.peso_en_kg(detalle) == esperado
+
+
+@pytest.mark.parametrize(
+    "unidad, grupo, subgrupo, detalle, esperado",
+    [
+        ("BULTO", "", "", "LO QUE SEA", True),
+        ("UND", "", "", "TORNILLO", False),
+        ("UND", "", "G3A", "CONCENTRADO CERDOS", True),
+        ("UND", "", "G3F", "SAL", True),
+        ("UND", "", "g3h", "EQUINOS", True),
+        ("UND", "00000003", "", "C. CONTELAC 16 P.", True),
+        ("UND", "", "G3F", "SAL LIQUIDA X 20 LTS", False),
+        ("UND", "", "G3F", "VASO DOSIFICADOR", False),
+        ("UND", "", "G3F", "MEDIDOR SAL", False),
+        ("UND", "", "G3A", "CONCENTRADO NO FACTURAR", False),
+        ("UND", "00000003", "", "VIEJO N/F", False),
+        ("UND", "", "G3A", "** CONCENTRADO", False),
+        ("UND", "", "G3D", "RINGO ADULTOS X 30 KG", True),
+        ("UND", "", "G3D", "MIRRINGO ARENA X 10KG", True),
+        ("UND", "", "G3D", "AGILITY GRAN ADUL X 8 KG", False),
+        ("UND", "", "G3D", "REBROTE X KG", False),
+        ("UND", "", "G4A", "UREA X 50 KG", True),
+        ("UND", "", "G4B", "FOLIAR X 20 LTS", False),
+        ("UND", "G4", "", "ABONO X 25 KG", True),
+        ("UND", "", "G3D", "ALIMENTO X 3.5 LB (1.59 KG)", False),
+        ("UND", "", "G5A", "ALGO X 50 KG", False),
+    ],
+)
+def test_es_bodega_por_regla(unidad, grupo, subgrupo, detalle, esperado):
+    assert ag.es_bodega_por_regla(unidad, grupo, subgrupo, detalle) is esperado
+
+
+def test_sugerido_incluye_regla_y_excepcion():
+    assert ag.es_de_bodega("UND", "R1", set(), "", "G3D", "RINGO X 30 KG")
+    assert not ag.es_de_bodega("UND", "R1", set(), "", "G3D", "RINGO X 3 KG")
+    assert ag.es_de_bodega("UND", "R1", {"R1"}, "", "G3D", "RINGO X 3 KG")
+
+
+def test_armar_items_envia_grupo_y_subgrupo_y_sugiere_por_regla():
+    articulos = {"R1": {"detalle": "RINGO ADULTOS X 30 KG", "unidad": "UND", "grupo": "G3", "subgrupo": "g3d"}}
+    items = ag.armar_items([linea("R1", -1.0)], articulos, set())
+    assert items == [{
+        "referencia": "R1", "descripcion": "RINGO ADULTOS X 30 KG", "cantidad": 1,
+        "unidad": "UND", "grupo": "G3", "subgrupo": "G3D", "sugerido_bodega": True,
+    }]
+
+
 # --- armado de items --------------------------------------------------------
 
 
@@ -51,7 +124,7 @@ def test_cantidades_negativas_se_suman_por_referencia_y_se_invierten():
     items = ag.armar_items([linea("A1", -2.0), linea("A1", -3.0)], ARTICULOS, set())
     assert items == [{
         "referencia": "A1", "descripcion": "ARROZ DIANA X 500", "cantidad": 5,
-        "unidad": "BULTO", "sugerido_bodega": True,
+        "unidad": "BULTO", "grupo": "", "subgrupo": "", "sugerido_bodega": True,
     }]
 
 
@@ -76,7 +149,7 @@ def test_envia_todas_las_lineas_marcando_cuales_son_sugeridas_de_bodega():
 
 def test_articulo_desconocido_se_envia_como_no_sugerido():
     items = ag.armar_items([linea("ZZ", -1.0)], ARTICULOS, set())
-    assert items == [{"referencia": "ZZ", "descripcion": "ZZ", "cantidad": 1, "unidad": "", "sugerido_bodega": False}]
+    assert items == [{"referencia": "ZZ", "descripcion": "ZZ", "cantidad": 1, "unidad": "", "grupo": "", "subgrupo": "", "sugerido_bodega": False}]
 
 
 def test_referencia_con_suma_cero_se_omite():
