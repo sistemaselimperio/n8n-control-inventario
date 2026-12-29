@@ -19,6 +19,7 @@ import {
   NEUTRAL_400,
   NEUTRAL_500,
   NEUTRAL_700,
+  NEUTRAL_850,
   styles,
   TEXTO_PRIMARIO,
   TEXTO_SOBRE_ACENTO,
@@ -177,18 +178,10 @@ export default function PantallaBuscar({ navigation }: Props) {
         >
           <HeaderEntrega />
 
-          {/* Hero -- explica de entrada que hace esta pantalla, antes de
-              mostrar los campos. Puramente informativo, no toca estado. */}
-          <View style={[styles.tarjeta, estilosBuscar.hero]}>
-            <View style={estilosBuscar.heroIcono}>
-              <Ionicons name="receipt-outline" size={28} color={ACENTO} />
-            </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={estilosBuscar.heroTitulo}>{esRemision ? 'Consultar remisión' : 'Consultar factura'}</Text>
-              <Text style={styles.previewSubtexto}>
-                Busca un documento ya registrado por tipo y número para cargar o actualizar sus cantidades.
-              </Text>
-            </View>
+          {/* Titulo compacto de la pantalla. Solo informativo, no toca estado. */}
+          <View style={estilosBuscar.titulo}>
+            <Ionicons name="receipt-outline" size={20} color={ACENTO} />
+            <Text style={estilosBuscar.tituloTexto}>{esRemision ? 'Consultar remisión' : 'Consultar factura'}</Text>
           </View>
 
           <SelectorTipoNumero
@@ -214,9 +207,11 @@ export default function PantallaBuscar({ navigation }: Props) {
             </View>
           ) : null}
 
-          <View style={styles.acciones}>
+          <View style={estilosBuscar.accionesFila}>
             <Pressable
               disabled={!puedeBuscar}
+              accessibilityRole="button"
+              accessibilityLabel="Buscar"
               style={({ pressed }) => [
                 styles.boton,
                 styles.botonPrimario,
@@ -228,13 +223,20 @@ export default function PantallaBuscar({ navigation }: Props) {
             >
               <ContenidoBoton color={TEXTO_SOBRE_ACENTO} icono="search-outline" texto={cargando ? 'Buscando...' : 'Buscar'} />
             </Pressable>
-            <Pressable style={({ pressed }) => [styles.boton, pressed && styles.botonPresionado]} onPress={reiniciar}>
-              <ContenidoBoton icono="chevron-back-outline" texto="Volver" color={NEUTRAL_400} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Volver"
+              style={({ pressed }) => [styles.boton, estilosBuscar.botonVolver, pressed && styles.botonPresionado]}
+              onPress={reiniciar}
+            >
+              <Ionicons name="chevron-back-outline" size={22} color={NEUTRAL_400} />
             </Pressable>
           </View>
 
           <View style={estilosBuscar.listaEncabezado}>
-            <Text style={styles.etiquetaSeccion}>Facturas pendientes de SysCafé</Text>
+            <Text style={styles.etiquetaSeccion}>
+              {pendientesVisibles.length > 0 ? `Pendientes de SysCafé · ${pendientesVisibles.length}` : 'Pendientes de SysCafé'}
+            </Text>
             {cargandoLista ? <ActivityIndicator size="small" color={ACENTO} /> : null}
           </View>
           {errorLista ? (
@@ -243,24 +245,34 @@ export default function PantallaBuscar({ navigation }: Props) {
               <Text style={[styles.textoErrorInline, { flex: 1 }]}>{errorLista}</Text>
             </View>
           ) : pendientesVisibles.length === 0 && !cargandoLista ? (
-            <Text style={styles.previewSubtexto}>No hay facturas pendientes</Text>
+            <View style={estilosBuscar.vacio}>
+              <Ionicons name="checkmark-done-outline" size={22} color={NEUTRAL_500} />
+              <Text style={styles.previewSubtexto}>Sin pendientes</Text>
+            </View>
           ) : (
             pendientesVisibles.map((p) => (
               <Pressable
                 key={p.id}
                 disabled={cargando}
-                style={({ pressed }) => [styles.tarjeta, estilosBuscar.fila, pressed && styles.botonPresionado]}
+                accessibilityRole="button"
+                accessibilityLabel={`Abrir ${p.tipo} ${p.indicativo_numero}`}
+                style={({ pressed }) => [estilosBuscar.fila, pressed && styles.botonPresionado]}
                 onPress={() => buscarFactura(p.tipo, p.indicativo_numero)}
               >
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={estilosBuscar.filaTitulo}>{`${p.tipo} ${p.indicativo_numero}`}</Text>
-                  <Text style={styles.previewSubtexto} numberOfLines={1}>
-                    {p.sin_bodega
-                      ? 'Sin productos de bodega'
-                      : p.n_items > 1
-                        ? `${p.n_items} productos`
-                        : p.primer_item || '1 producto'}
-                  </Text>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <View style={estilosBuscar.filaCabecera}>
+                    <Text style={estilosBuscar.filaTitulo}>{`${p.tipo} ${p.indicativo_numero}`}</Text>
+                    {p.sin_bodega ? (
+                      <View style={estilosBuscar.pildora}>
+                        <Text style={estilosBuscar.pildoraTexto}>Sin bodega</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  {!p.sin_bodega ? (
+                    <Text style={styles.previewSubtexto} numberOfLines={1}>
+                      {p.n_items > 1 ? `${p.n_items} productos` : p.primer_item || '1 producto'}
+                    </Text>
+                  ) : null}
                 </View>
                 <Text style={estilosBuscar.filaFecha}>{fechaCorta(p.capturado_at)}</Text>
                 <Ionicons name="chevron-forward" size={18} color={NEUTRAL_500} />
@@ -274,21 +286,35 @@ export default function PantallaBuscar({ navigation }: Props) {
 }
 
 const estilosBuscar = StyleSheet.create({
-  hero: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  heroIcono: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: 'rgba(245,197,66,0.14)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroTitulo: { color: TEXTO_PRIMARIO, fontSize: 17, fontFamily: 'SpaceGrotesk_700Bold' },
-  botonPrincipal: { paddingVertical: 18 },
+  titulo: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  tituloTexto: { color: TEXTO_PRIMARIO, fontSize: 18, fontFamily: 'SpaceGrotesk_700Bold' },
+  accionesFila: { flexDirection: 'row', gap: 10, alignItems: 'stretch' },
+  botonPrincipal: { flex: 1, paddingVertical: 14, minHeight: 48 },
+  botonVolver: { width: 52, minHeight: 48, justifyContent: 'center', paddingVertical: 0 },
   listaEncabezado: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
-  fila: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, borderColor: NEUTRAL_700 },
-  filaTitulo: { color: TEXTO_PRIMARIO, fontSize: 16, fontFamily: 'SpaceGrotesk_700Bold' },
+  fila: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 56,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: NEUTRAL_700,
+    backgroundColor: NEUTRAL_850,
+  },
+  filaCabecera: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  filaTitulo: { color: TEXTO_PRIMARIO, fontSize: 17, fontFamily: 'SpaceGrotesk_700Bold' },
   filaFecha: { color: NEUTRAL_500, fontSize: 12 },
+  pildora: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(129,147,187,0.16)',
+  },
+  pildoraTexto: { color: NEUTRAL_400, fontSize: 11, fontFamily: 'Manrope_600SemiBold' },
+  vacio: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
