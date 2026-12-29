@@ -1482,56 +1482,55 @@ export default function PantallaConfirmando({ navigation }: Props) {
                     : 'Documento'}
                 </Text>
                 {resumenDocumento ? <Text style={estilosDoc.titulo}>{resumenDocumento}</Text> : null}
+                <View style={estilosDoc.badges}>
+                  {estadoDocumento ? (
+                    <View style={[estilosDoc.pill, { backgroundColor: estadoDocumento.fondo }]}>
+                      <Ionicons name={estadoDocumento.icono} size={13} color={estadoDocumento.color} />
+                      <Text style={[estilosDoc.pillTexto, { color: estadoDocumento.color }]}>{estadoDocumento.texto}</Text>
+                    </View>
+                  ) : null}
+                  {estadoFinal ? (
+                    <View style={[estilosDoc.pill, { backgroundColor: ESTADO_INFO[estadoFinal].fondo }]}>
+                      <Ionicons name={ESTADO_INFO[estadoFinal].icono} size={13} color={ESTADO_INFO[estadoFinal].color} />
+                      <Text style={[estilosDoc.pillTexto, { color: ESTADO_INFO[estadoFinal].color }]}>
+                        {ESTADO_INFO[estadoFinal].texto}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {esFaia ? (
+                    <View style={[estilosDoc.pill, { backgroundColor: 'rgba(245,197,66,0.14)' }]}>
+                      <Text style={[estilosDoc.pillTexto, { color: ACENTO }]}>FAIA</Text>
+                    </View>
+                  ) : null}
+                </View>
               </View>
-            </View>
-            <View style={estilosDoc.badges}>
-              {estadoDocumento ? (
-                <View style={[estilosDoc.pill, { backgroundColor: estadoDocumento.fondo }]}>
-                  <Ionicons name={estadoDocumento.icono} size={13} color={estadoDocumento.color} />
-                  <Text style={[estilosDoc.pillTexto, { color: estadoDocumento.color }]}>{estadoDocumento.texto}</Text>
-                </View>
-              ) : null}
-              {estadoFinal ? (
-                <View style={[estilosDoc.pill, { backgroundColor: ESTADO_INFO[estadoFinal].fondo }]}>
-                  <Ionicons name={ESTADO_INFO[estadoFinal].icono} size={13} color={ESTADO_INFO[estadoFinal].color} />
-                  <Text style={[estilosDoc.pillTexto, { color: ESTADO_INFO[estadoFinal].color }]}>
-                    {ESTADO_INFO[estadoFinal].texto}
-                  </Text>
-                </View>
-              ) : null}
-              {esFaia ? (
-                <View style={[estilosDoc.pill, { backgroundColor: 'rgba(245,197,66,0.14)' }]}>
-                  <Text style={[estilosDoc.pillTexto, { color: ACENTO }]}>FAIA</Text>
-                </View>
-              ) : null}
-            </View>
-            {/* Nota a nivel documento completo -- distinta de la nota por
-                producto (dentro de cada item). Vacia: boton compacto; con
-                texto: burbuja con la vista previa. Ambas abren el mismo modal. */}
-            {notaGeneral.trim() ? (
+              {/* Nota a nivel documento (distinta de la nota por producto):
+                  boton a la derecha; con nota escrita muestra un "1" y el modal
+                  la deja ver y editar. */}
               <Pressable
-                style={({ pressed }) => [estilosDoc.notaBurbuja, pressed && { opacity: 0.85 }]}
+                style={({ pressed }) => [
+                  estilosDoc.notaBoton,
+                  notaGeneral.trim() ? estilosDoc.notaBotonConNota : null,
+                  pressed && { opacity: 0.85 },
+                ]}
                 onPress={() => setNotaGeneralAbierta(true)}
                 accessibilityRole="button"
-                accessibilityLabel="Editar nota de la factura"
+                accessibilityLabel={notaGeneral.trim() ? 'Ver nota de la factura' : 'Agregar nota a la factura'}
+                hitSlop={6}
               >
-                <Ionicons name="document-text" size={18} color={ACENTO} />
-                <Text style={estilosDoc.notaBurbujaTexto} numberOfLines={2}>
-                  {notaGeneral}
-                </Text>
-                <Ionicons name="create-outline" size={18} color={NEUTRAL_400} />
+                <Ionicons
+                  name={notaGeneral.trim() ? 'document-text' : 'document-text-outline'}
+                  size={20}
+                  color={notaGeneral.trim() ? ACENTO : NEUTRAL_400}
+                />
+                <Text style={[estilosDoc.notaBotonTexto, notaGeneral.trim() ? { color: ACENTO } : null]}>Nota</Text>
+                {notaGeneral.trim() ? (
+                  <View style={estilosDoc.notaContador}>
+                    <Text style={estilosDoc.notaContadorTexto}>1</Text>
+                  </View>
+                ) : null}
               </Pressable>
-            ) : (
-              <Pressable
-                style={({ pressed }) => [estilosDoc.notaAgregar, pressed && { opacity: 0.85 }]}
-                onPress={() => setNotaGeneralAbierta(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Agregar nota a la factura"
-              >
-                <Ionicons name="add-circle-outline" size={18} color={NEUTRAL_400} />
-                <Text style={estilosDoc.notaAgregarTexto}>Agregar nota</Text>
-              </Pressable>
-            )}
+            </View>
           </View>
 
           {esRemision && situacion !== null && !cargando && itemsBodega.some((item) => !esBloqueado(item, situacion)) ? (
@@ -1855,7 +1854,8 @@ export default function PantallaConfirmando({ navigation }: Props) {
                 placeholderTextColor={NEUTRAL_500}
                 style={styles.inputNota}
                 multiline
-                autoFocus
+                // Con nota ya escrita se abre para leerla, sin sacar el teclado.
+                autoFocus={!notaGeneral.trim()}
               />
               <Pressable
                 style={({ pressed }) => [styles.boton, styles.botonPrimario, pressed && styles.botonPresionado]}
@@ -1969,7 +1969,7 @@ const estilosRetira = StyleSheet.create({
 // FAIA, nota general) y de los elementos sueltos del pie de pantalla.
 const estilosDoc = StyleSheet.create({
   tarjeta: { gap: 10 },
-  encabezado: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  encabezado: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   iconoDocumento: {
     width: 44,
     height: 44,
@@ -1978,7 +1978,7 @@ const estilosDoc = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 2 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1990,32 +1990,36 @@ const estilosDoc = StyleSheet.create({
   pillTexto: { fontSize: 12.5, fontFamily: FUENTE_BODY_SEMI },
   numero: { color: TEXTO_PRIMARIO, fontSize: 24, fontFamily: FUENTE_DISPLAY, lineHeight: 29 },
   titulo: { color: 'rgba(245,243,239,0.75)', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
-  notaAgregar: {
+  notaBoton: {
     alignSelf: 'flex-start',
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 14,
-    borderRadius: 22,
+    justifyContent: 'center',
+    gap: 2,
+    minWidth: 56,
+    minHeight: 56,
+    paddingHorizontal: 8,
+    borderRadius: 14,
     borderWidth: 1,
-    borderStyle: 'dashed',
     borderColor: NEUTRAL_700,
   },
-  notaAgregarTexto: { color: NEUTRAL_400, fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
-  notaBurbuja: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 14,
-    backgroundColor: 'rgba(245,197,66,0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(245,197,66,0.25)',
+  notaBotonConNota: {
+    backgroundColor: 'rgba(245,197,66,0.10)',
+    borderColor: 'rgba(245,197,66,0.35)',
   },
-  notaBurbujaTexto: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 14, fontFamily: FUENTE_BODY, lineHeight: 20 },
+  notaBotonTexto: { color: NEUTRAL_400, fontSize: 12, fontFamily: FUENTE_BODY_SEMI },
+  notaContador: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 5,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: ACENTO,
+  },
+  notaContadorTexto: { color: TEXTO_SOBRE_ACENTO, fontSize: 11.5, fontFamily: FUENTE_BODY_SEMI },
   tarjetaTraslado: { borderColor: 'rgba(251,191,36,0.45)' },
   botonPrincipal: { paddingVertical: 18 },
   botonTerciario: {
