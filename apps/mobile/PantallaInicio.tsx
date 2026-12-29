@@ -437,8 +437,7 @@ export default function PantallaInicio() {
               accessibilityLabel={`Cerrar la sesión de ${sesion.empleado.nombre}`}
               style={({ pressed }) => [estilos.botonSalir, pressed && estilos.presionado]}
             >
-              <Ionicons name="log-out-outline" size={18} color="#fecaca" />
-              <Text style={estilos.botonSalirTexto}>Salir</Text>
+              <Ionicons name="power" size={20} color="#fca5a5" />
             </Pressable>
           </View>
 
@@ -597,18 +596,17 @@ const estilos = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.14)',
   },
   chipLugarTexto: { flexShrink: 1, color: TEXTO_PRIMARIO, fontSize: 13.5, fontFamily: FUENTE_BODY_SEMI },
+  // Cerrar sesion: boton redondo solo con el icono de apagado, en rojo suave.
   botonSalir: {
-    minHeight: 40,
-    flexDirection: 'row',
+    width: 44,
+    height: 44,
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: VIDRIO_ENCABEZADO,
+    justifyContent: 'center',
+    borderRadius: 22,
+    backgroundColor: 'rgba(248,113,113,0.14)',
     borderWidth: 1,
-    borderColor: 'rgba(252,165,165,0.45)',
+    borderColor: 'rgba(252,165,165,0.40)',
   },
-  botonSalirTexto: { color: '#fecaca', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
 
   cifras: { flexDirection: 'row', gap: 8 },
   cifra: {
