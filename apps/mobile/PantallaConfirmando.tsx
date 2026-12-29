@@ -751,6 +751,25 @@ export default function PantallaConfirmando({ navigation }: Props) {
     itemsBodega.length > 0 &&
     itemsBodega.every((item) => esBloqueado(item, situacion));
 
+  // Estado corto del documento (reemplaza el parrafo explicativo) y resumen.
+  const estadoDocumento =
+    situacion === null
+      ? null
+      : situacion === 'nueva'
+        ? { texto: 'Nuevo', icono: 'sparkles-outline' as const, color: ACENTO, fondo: 'rgba(245,197,66,0.14)' }
+        : documentoCompleto
+          ? { texto: 'Entregado completo', icono: 'checkmark-circle' as const, color: '#34d399', fondo: 'rgba(52,211,153,0.12)' }
+          : itemsBodega.length === 0
+            ? { texto: 'Sin productos de bodega', icono: 'remove-circle-outline' as const, color: NEUTRAL_400, fondo: NEUTRAL_800 }
+            : { texto: 'Pendiente por entregar', icono: 'time-outline' as const, color: '#fbbf24', fondo: 'rgba(251,191,36,0.14)' };
+  const resumenDocumento = (() => {
+    if (itemsBodega.length === 0) return '';
+    const total = `${itemsBodega.length} ${itemsBodega.length === 1 ? 'producto' : 'productos'}`;
+    if (situacion !== 'actualizable') return total;
+    const pendientes = itemsBodega.filter((item) => item.cantidad_pendiente > 0).length;
+    return `${total} · ${pendientes} ${pendientes === 1 ? 'pendiente' : 'pendientes'}`;
+  })();
+
   // Foto de traslado -- solo aparece cuando confirmar() ya intento una vez y
   // el backend respondio "necesita_traslado" (ver el catch mas abajo). Mismo
   // patron que tomarFotoTraslado/elegirTrasladoDeGaleria en
@@ -1462,55 +1481,57 @@ export default function PantallaConfirmando({ navigation }: Props) {
                       documentoIdentificado.tipo
                     : 'Documento'}
                 </Text>
-                <Text style={estilosDoc.titulo}>
-                  {situacion === 'nueva' ? 'Documento nuevo' : 'Ya estaba registrado'}
-                </Text>
+                {resumenDocumento ? <Text style={estilosDoc.titulo}>{resumenDocumento}</Text> : null}
               </View>
             </View>
-            {estadoFinal || esFaia ? (
-              <View style={estilosDoc.badges}>
-                {estadoFinal ? (
-                  <View style={[estilosDoc.pill, { backgroundColor: ESTADO_INFO[estadoFinal].fondo }]}>
-                    <Ionicons name={ESTADO_INFO[estadoFinal].icono} size={13} color={ESTADO_INFO[estadoFinal].color} />
-                    <Text style={[estilosDoc.pillTexto, { color: ESTADO_INFO[estadoFinal].color }]}>
-                      {ESTADO_INFO[estadoFinal].texto}
-                    </Text>
-                  </View>
-                ) : null}
-                {esFaia ? (
-                  <View style={[estilosDoc.pill, { backgroundColor: 'rgba(245,197,66,0.14)' }]}>
-                    <Text style={[estilosDoc.pillTexto, { color: ACENTO }]}>FAIA</Text>
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-            <Text style={estilosDoc.explicacion}>
-              {situacion === 'nueva'
-                ? 'Es la primera vez que se procesa. Indica cuánto quedó pendiente de cada producto.'
-                : documentoCompleto
-                  ? 'Ya se entregó todo lo de este documento.'
-                  : itemsBodega.length === 0
-                  ? 'Esta factura no tiene productos de bodega. Si entregaste alguno, ábrelo en "Otros productos" y carga la cantidad.'
-                  : 'Este documento ya existía y todavía le queda algo pendiente. Carga cuánto entregaste hoy de cada producto.'}
-            </Text>
+            <View style={estilosDoc.badges}>
+              {estadoDocumento ? (
+                <View style={[estilosDoc.pill, { backgroundColor: estadoDocumento.fondo }]}>
+                  <Ionicons name={estadoDocumento.icono} size={13} color={estadoDocumento.color} />
+                  <Text style={[estilosDoc.pillTexto, { color: estadoDocumento.color }]}>{estadoDocumento.texto}</Text>
+                </View>
+              ) : null}
+              {estadoFinal ? (
+                <View style={[estilosDoc.pill, { backgroundColor: ESTADO_INFO[estadoFinal].fondo }]}>
+                  <Ionicons name={ESTADO_INFO[estadoFinal].icono} size={13} color={ESTADO_INFO[estadoFinal].color} />
+                  <Text style={[estilosDoc.pillTexto, { color: ESTADO_INFO[estadoFinal].color }]}>
+                    {ESTADO_INFO[estadoFinal].texto}
+                  </Text>
+                </View>
+              ) : null}
+              {esFaia ? (
+                <View style={[estilosDoc.pill, { backgroundColor: 'rgba(245,197,66,0.14)' }]}>
+                  <Text style={[estilosDoc.pillTexto, { color: ACENTO }]}>FAIA</Text>
+                </View>
+              ) : null}
+            </View>
             {/* Nota a nivel documento completo -- distinta de la nota por
-                producto (ver mas abajo, dentro de cada item). Toda la fila
-                abre el modal del editor; el icono a la izquierda y el texto de
-                vista previa a la derecha son la misma accion. */}
-            <Pressable
-              style={({ pressed }) => [estilosDoc.notaGeneralFila, pressed && { opacity: 0.85 }]}
-              onPress={() => setNotaGeneralAbierta(true)}
-            >
-              <Ionicons
-                name={notaGeneral.trim() ? 'document-text' : 'document-text-outline'}
-                size={18}
-                color={notaGeneral.trim() ? ACENTO : NEUTRAL_400}
-              />
-              <Text style={[styles.notaPreview, estilosDoc.notaGeneralTexto]} numberOfLines={2}>
-                {notaGeneral.trim() ? notaGeneral : 'Agregar nota general (opcional)'}
-              </Text>
-              <Ionicons name="chevron-forward" size={16} color={NEUTRAL_500} />
-            </Pressable>
+                producto (dentro de cada item). Vacia: boton compacto; con
+                texto: burbuja con la vista previa. Ambas abren el mismo modal. */}
+            {notaGeneral.trim() ? (
+              <Pressable
+                style={({ pressed }) => [estilosDoc.notaBurbuja, pressed && { opacity: 0.85 }]}
+                onPress={() => setNotaGeneralAbierta(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Editar nota de la factura"
+              >
+                <Ionicons name="document-text" size={18} color={ACENTO} />
+                <Text style={estilosDoc.notaBurbujaTexto} numberOfLines={2}>
+                  {notaGeneral}
+                </Text>
+                <Ionicons name="create-outline" size={18} color={NEUTRAL_400} />
+              </Pressable>
+            ) : (
+              <Pressable
+                style={({ pressed }) => [estilosDoc.notaAgregar, pressed && { opacity: 0.85 }]}
+                onPress={() => setNotaGeneralAbierta(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Agregar nota a la factura"
+              >
+                <Ionicons name="add-circle-outline" size={18} color={NEUTRAL_400} />
+                <Text style={estilosDoc.notaAgregarTexto}>Agregar nota</Text>
+              </Pressable>
+            )}
           </View>
 
           {esRemision && situacion !== null && !cargando && itemsBodega.some((item) => !esBloqueado(item, situacion)) ? (
@@ -1536,17 +1557,15 @@ export default function PantallaConfirmando({ navigation }: Props) {
                 style={({ pressed }) => [estilosItem.otrosCabecera, pressed && { opacity: 0.7 }]}
               >
                 <Ionicons name="albums-outline" size={18} color={NEUTRAL_400} />
-                <Text style={[styles.previewSubtexto, { flex: 1 }]}>
-                  {`Otros productos de esta factura (${itemsOtros.length})`}
-                </Text>
+                <Text style={estilosItem.otrosTitulo}>Otros productos de esta factura</Text>
+                <View style={estilosItem.otrosContador}>
+                  <Text style={estilosItem.otrosContadorTexto}>{itemsOtros.length}</Text>
+                </View>
                 <Ionicons name={otrosAbiertos ? 'chevron-up' : 'chevron-down'} size={18} color={NEUTRAL_500} />
               </Pressable>
               {otrosAbiertos ? (
                 <>
-                  <Text style={styles.previewSubtexto}>
-                    Normalmente no pasan por bodega. Si entregaste alguno, carga la cantidad: desde entonces se
-                    tratará como producto de bodega.
-                  </Text>
+                  <Text style={styles.previewSubtexto}>Si se entregó alguno, cargue la cantidad.</Text>
                   {itemsOtros.map(renderItemTarjeta)}
                 </>
               ) : null}
@@ -1827,12 +1846,12 @@ export default function PantallaConfirmando({ navigation }: Props) {
             <View style={[styles.tarjeta, estilosRetira.tarjeta]}>
               <View style={styles.filaConIcono}>
                 <Ionicons name="document-text-outline" size={15} color={NEUTRAL_400} />
-                <Text style={styles.etiquetaSeccion}>Nota general de la factura</Text>
+                <Text style={styles.etiquetaSeccion}>Nota de la factura</Text>
               </View>
               <TextInput
                 value={notaGeneral}
                 onChangeText={setNotaGeneral}
-                placeholder="Información adicional de toda la factura (opcional)"
+                placeholder="Escriba aquí la nota (opcional)"
                 placeholderTextColor={NEUTRAL_500}
                 style={styles.inputNota}
                 multiline
@@ -1971,18 +1990,32 @@ const estilosDoc = StyleSheet.create({
   pillTexto: { fontSize: 12.5, fontFamily: FUENTE_BODY_SEMI },
   numero: { color: TEXTO_PRIMARIO, fontSize: 24, fontFamily: FUENTE_DISPLAY, lineHeight: 29 },
   titulo: { color: 'rgba(245,243,239,0.75)', fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
-  explicacion: { color: 'rgba(245,243,239,0.78)', fontSize: 14, fontFamily: FUENTE_BODY, lineHeight: 20 },
-  notaGeneralFila: {
+  notaAgregar: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: NEUTRAL_700,
+  },
+  notaAgregarTexto: { color: NEUTRAL_400, fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
+  notaBurbuja: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    padding: 12,
-    borderRadius: 13,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: 'rgba(245,197,66,0.08)',
     borderWidth: 1,
-    borderColor: NEUTRAL_700,
-    backgroundColor: NEUTRAL_800,
+    borderColor: 'rgba(245,197,66,0.25)',
   },
-  notaGeneralTexto: { flex: 1 },
+  notaBurbujaTexto: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 14, fontFamily: FUENTE_BODY, lineHeight: 20 },
   tarjetaTraslado: { borderColor: 'rgba(251,191,36,0.45)' },
   botonPrincipal: { paddingVertical: 18 },
   botonTerciario: {
@@ -2011,6 +2044,16 @@ const estilosItem = StyleSheet.create({
   tarjeta: { borderWidth: 1.5 },
   otrosCaja: { gap: 12, opacity: 0.95 },
   otrosCabecera: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  otrosTitulo: { flex: 1, color: TEXTO_PRIMARIO, fontSize: 14, fontFamily: FUENTE_BODY_SEMI },
+  otrosContador: {
+    minWidth: 24,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 12,
+    backgroundColor: NEUTRAL_800,
+    alignItems: 'center',
+  },
+  otrosContadorTexto: { color: NEUTRAL_400, fontSize: 12.5, fontFamily: FUENTE_BODY_SEMI },
   tarjetaCompleta: { borderColor: 'rgba(52,211,153,0.35)' },
   tarjetaError: { borderColor: 'rgba(248,113,113,0.45)' },
   filaAcciones: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
