@@ -318,7 +318,6 @@ export default function PantallaConfirmando({ navigation }: Props) {
   // Paso previo a la firma -- pide nombre/telefono de quien retira esta
   // visita puntual (ver RetiradoPor en el backend). Se abre en vez de
   // VisorFirma directamente; al continuar, recien ahi se abre la firma.
-  const [mostrandoDatosRetira, setMostrandoDatosRetira] = useState(false);
   const [retiradoNombre, setRetiradoNombre] = useState('');
   const [retiradoTelefono, setRetiradoTelefono] = useState('');
   // Ids de items con el editor de nota abierto (ver alternarNota).
@@ -1699,7 +1698,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
                 icono="create"
                 texto={cargando ? 'Guardando…' : 'Firmar y confirmar'}
                 subtexto="Quien recibe firma en la pantalla"
-                onPress={() => setMostrandoDatosRetira(true)}
+                onPress={() => setMostrandoFirma(true)}
                 deshabilitado={!puedeConfirmar}
                 cargando={cargando}
               />
@@ -1834,65 +1833,6 @@ export default function PantallaConfirmando({ navigation }: Props) {
               >
                 <ContenidoBoton color={TEXTO_SOBRE_ACENTO} icono="checkmark-circle-outline" texto="Listo" />
               </Pressable>
-            </View>
-          </View>
-        </Modal>
-      ) : null}
-      {mostrandoDatosRetira ? (
-        <Modal
-          visible
-          animationType="fade"
-          transparent
-          statusBarTranslucent
-          onRequestClose={() => setMostrandoDatosRetira(false)}
-        >
-          <View style={estilosRetira.fondo}>
-            <View style={[styles.tarjeta, estilosRetira.tarjeta]}>
-              <Text style={styles.etiquetaSeccion}>¿Quién retira?</Text>
-              <Text style={styles.previewSubtexto}>
-                Opcional -- déjalo en blanco si no lo sabes, igual puedes firmar.
-              </Text>
-              <TextInput
-                value={retiradoNombre}
-                onChangeText={setRetiradoNombre}
-                placeholder="Nombre"
-                placeholderTextColor="#8193bb"
-                style={styles.inputCantidad}
-              />
-              <TextInput
-                value={retiradoTelefono}
-                onChangeText={setRetiradoTelefono}
-                placeholder="Teléfono"
-                placeholderTextColor="#8193bb"
-                keyboardType="phone-pad"
-                style={styles.inputCantidad}
-              />
-              <View style={estilosRetira.acciones}>
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.boton,
-                    estilosRetira.botonContinuar,
-                    pressed && styles.botonPresionado,
-                  ]}
-                  onPress={() => setMostrandoDatosRetira(false)}
-                >
-                  <ContenidoBoton icono="close-outline" texto="Cancelar" color={NEUTRAL_400} />
-                </Pressable>
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.boton,
-                    styles.botonPrimario,
-                    estilosRetira.botonContinuar,
-                    pressed && styles.botonPresionado,
-                  ]}
-                  onPress={() => {
-                    setMostrandoDatosRetira(false);
-                    setMostrandoFirma(true);
-                  }}
-                >
-                  <ContenidoBoton color={TEXTO_SOBRE_ACENTO} icono="arrow-forward-outline" texto="Continuar" />
-                </Pressable>
-              </View>
             </View>
           </View>
         </Modal>
