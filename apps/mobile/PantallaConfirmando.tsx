@@ -761,7 +761,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
           ? { texto: 'Entregado completo', icono: 'checkmark-circle' as const, color: '#34d399', fondo: 'rgba(52,211,153,0.12)' }
           : itemsBodega.length === 0
             ? { texto: 'Sin productos de bodega', icono: 'remove-circle-outline' as const, color: NEUTRAL_400, fondo: NEUTRAL_800 }
-            : { texto: 'Pendiente por entregar', icono: 'time-outline' as const, color: '#fbbf24', fondo: 'rgba(251,191,36,0.14)' };
+            : { texto: 'Pendiente', icono: 'time-outline' as const, color: '#fbbf24', fondo: 'rgba(251,191,36,0.14)' };
   const resumenDocumento = (() => {
     if (itemsBodega.length === 0) return '';
     const total = `${itemsBodega.length} ${itemsBodega.length === 1 ? 'producto' : 'productos'}`;
