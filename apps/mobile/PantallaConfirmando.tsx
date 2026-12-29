@@ -1041,9 +1041,6 @@ export default function PantallaConfirmando({ navigation }: Props) {
             // El historial de fechas solo tiene sentido para algo que ya
             // existia antes -- un documento recien escaneado sin confirmar
             // todavia no tiene nada que mostrar.
-            const puedeVerHistorial = situacion === 'actualizable';
-            const historialAbierto = historialesAbiertos.has(item.id);
-            const eventosHistorial = historial ? historialDeItem(historial, item.id) : [];
             return (
               <View
                 key={item.id}
@@ -1078,14 +1075,6 @@ export default function PantallaConfirmando({ navigation }: Props) {
                   {/* Acciones del producto: solo iconos, arriba a la derecha;
                       cada una abre su panel debajo. */}
                   <View style={estilosItem.filaAcciones}>
-                    {puedeVerHistorial ? (
-                      <BotonAccionItem
-                        icono={historialAbierto ? 'time' : 'time-outline'}
-                        etiqueta="Historial"
-                        activo={historialAbierto}
-                        onPress={() => alternarHistorial(item.id)}
-                      />
-                    ) : null}
                     {puedeDevolver ? (
                       <BotonAccionItem
                         icono="arrow-undo-outline"
@@ -1110,36 +1099,6 @@ export default function PantallaConfirmando({ navigation }: Props) {
                     />
                   </View>
                 </View>
-
-                {historialAbierto ? (
-                  <View style={styles.historialCaja}>
-                    {cargandoHistorial ? (
-                      <ActivityIndicator color="#f5c542" />
-                    ) : eventosHistorial.length === 0 ? (
-                      <Text style={styles.previewSubtexto}>Sin cambios registrados todavía.</Text>
-                    ) : (
-                      eventosHistorial.map((evento, i) => (
-                        <View key={i} style={styles.historialFila}>
-                          <Text style={styles.historialFecha}>
-                            {new Date(evento.fecha).toLocaleString('es-CO', {
-                              day: '2-digit',
-                              month: '2-digit',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </Text>
-                          {evento.esDevolucion ? (
-                            <Ionicons name="arrow-undo-outline" size={12} color={NEUTRAL_500} />
-                          ) : null}
-                          {evento.esNoEntregado ? (
-                            <Ionicons name="remove-circle-outline" size={12} color={NEUTRAL_500} />
-                          ) : null}
-                          <Text style={styles.historialTexto}>{evento.texto}</Text>
-                        </View>
-                      ))
-                    )}
-                  </View>
-                ) : null}
 
                 {notaAbierta ? (
                   <TextInput
