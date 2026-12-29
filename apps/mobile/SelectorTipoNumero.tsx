@@ -115,10 +115,6 @@ export default function SelectorTipoNumero({
 
       {envolver(
         <>
-        <View style={styles.filaConIcono}>
-          <Ionicons name="barcode-outline" size={15} color={NEUTRAL_400} />
-          <Text style={styles.etiquetaSeccion}>Indicativo / número</Text>
-        </View>
         <View style={estilos.inputConIcono}>
           <Ionicons name="search" size={18} color={NEUTRAL_500} style={estilos.inputIcono} />
           <TextInput

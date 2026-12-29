@@ -192,7 +192,7 @@ export default function PantallaBuscar({ navigation }: Props) {
             numero={indicativoBusqueda}
             setNumero={setIndicativoBusqueda}
             tipos={tiposVisibles}
-            permitirOtro={!esRemision}
+            permitirOtro={false}
           />
 
           {cargando ? (
