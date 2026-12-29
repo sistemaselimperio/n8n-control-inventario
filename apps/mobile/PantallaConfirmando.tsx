@@ -192,9 +192,11 @@ function historialDeItem(historial: LogEntry[], itemId: string): EventoHistorial
 function VisorFirma({
   onGuardar,
   onCancelar,
+  onNoFirma,
 }: {
   onGuardar: (firma: string) => void;
   onCancelar: () => void;
+  onNoFirma: () => void;
 }) {
   const firmaRef = useRef<SignatureViewRef | null>(null);
   const [vacia, setVacia] = useState(false);
@@ -209,7 +211,7 @@ function VisorFirma({
           </Pressable>
         </View>
         <Text style={estilosFirma.subtitulo}>
-          Pedile al cliente que firme con el dedo para confirmar que recibió los productos.
+          Pídale al cliente que firme con el dedo para confirmar que recibió los productos.
         </Text>
         <View style={estilosFirma.canvas}>
           <Signature
@@ -225,7 +227,7 @@ function VisorFirma({
             webStyle={ESTILO_WEB_FIRMA}
           />
         </View>
-        {vacia ? <Text style={estilosFirma.error}>Pedile al cliente que firme antes de continuar</Text> : null}
+        {vacia ? <Text style={estilosFirma.error}>Pídale al cliente que firme antes de continuar</Text> : null}
         <View style={estilosFirma.acciones}>
           <Pressable
             style={({ pressed }) => [estilosFirma.boton, pressed && styles.botonPresionado]}
@@ -246,6 +248,15 @@ function VisorFirma({
             <ContenidoBoton color={TEXTO_SOBRE_ACENTO} icono="checkmark-circle-outline" texto="Guardar firma" />
           </Pressable>
         </View>
+        {/* El cliente no quiere o no puede firmar: se confirma igual, sin firma. */}
+        <Pressable
+          style={({ pressed }) => [estilosNoFirma.boton, pressed && styles.botonPresionado]}
+          onPress={onNoFirma}
+          accessibilityRole="button"
+          accessibilityLabel="Confirmar sin firma del cliente"
+        >
+          <ContenidoBoton icono="close-circle-outline" texto="No firma" color={NEUTRAL_400} />
+        </Pressable>
       </SafeAreaView>
     </Modal>
   );
@@ -849,8 +860,9 @@ export default function PantallaConfirmando({ navigation }: Props) {
   // <Signature> -- no alcanza con leer el estado firmaBase64 aca:
   // setFirmaBase64 y la llamada a confirmar() pasan en el mismo evento, y
   // confirmar todavia ve el closure viejo (null) hasta el proximo render.
-  // Si no viene (camino "Guardar nota"), sigue sin firma.
-  const confirmar = async (firmaFirmada?: string) => {
+  // Si no viene (camino "Guardar nota"), sigue sin firma. null = el cliente
+  // no firma (boton "No firma"): se confirma sin firma aunque haya una vieja.
+  const confirmar = async (firmaFirmada?: string | null) => {
     if (!entregaId || !situacion || !empleado) return;
     setCargando(true);
     setMensaje('Guardando...');
@@ -888,7 +900,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
             };
       });
 
-      const firma = firmaFirmada ?? firmaBase64;
+      const firma = firmaFirmada === null ? null : (firmaFirmada ?? firmaBase64);
       let firmaUrl: string | undefined;
       // Solo tiene sentido si hubo firma -- alguien presente para firmar es
       // justo lo que representa retiradoNombre/retiradoTelefono (ver el
@@ -1692,8 +1704,8 @@ export default function PantallaConfirmando({ navigation }: Props) {
                 cargando={cargando}
               />
             ) : (
-              // Firma obligatoria siempre que se toquen cantidades -- parcial o
-              // completa, sin una opcion aparte de confirmar sin firmar.
+              // Al cambiar cantidades se abre la firma; si el cliente no firma,
+              // el visor tiene la opcion "No firma" y se confirma sin firma.
               <BotonPrincipalRegistro
                 icono="create"
                 texto={cargando ? 'Guardando…' : 'Firmar y confirmar'}
@@ -1840,6 +1852,11 @@ export default function PantallaConfirmando({ navigation }: Props) {
       {mostrandoFirma ? (
         <VisorFirma
           onCancelar={() => setMostrandoFirma(false)}
+          onNoFirma={() => {
+            setMostrandoFirma(false);
+            setFirmaBase64(null);
+            confirmar(null);
+          }}
           onGuardar={(firma) => {
             setMostrandoFirma(false);
             setFirmaBase64(firma);
@@ -1852,6 +1869,11 @@ export default function PantallaConfirmando({ navigation }: Props) {
     </SafeAreaView>
   );
 }
+
+// Boton secundario "No firma" del visor de firma.
+const estilosNoFirma = StyleSheet.create({
+  boton: { alignSelf: 'center', minHeight: 44, paddingHorizontal: 18, marginTop: 4, justifyContent: 'center' },
+});
 
 const estilosRetira = StyleSheet.create({
   scrollDatosEntrega: { maxHeight: '85%', width: '100%', maxWidth: 420, alignSelf: 'center' },
