@@ -278,7 +278,7 @@ function BotonAccionItem({
         pressed && { opacity: 0.7 },
       ]}
     >
-      <Ionicons name={icono} size={20} color={activo ? ACENTO : NEUTRAL_400} />
+      <Ionicons name={icono} size={18} color={activo ? ACENTO : NEUTRAL_400} />
     </Pressable>
   );
 }
@@ -1018,7 +1018,6 @@ export default function PantallaConfirmando({ navigation }: Props) {
             const cantidadNoEntregada = item.cantidad_no_entregada ?? 0;
             const itemTachado =
               item.cantidad_pendiente === 0 && item.cantidad_entregada === 0 && cantidadNoEntregada > 0;
-            const todoNoEntregado = draftNoEntregado.cantidad.trim() === String(item.cantidad_pendiente);
             const cantidadNoEntregadoValida =
               /^\d+$/.test(draftNoEntregado.cantidad.trim()) &&
               Number(draftNoEntregado.cantidad.trim()) > 0 &&
@@ -1044,7 +1043,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
                   excedeTope && estilosItem.tarjetaError,
                 ]}
               >
-                <View style={styles.filaTitulo}>
+                <View style={[styles.filaTitulo, estilosItem.filaTituloProducto]}>
                   {descripcionAbierta ? (
                     <TextInput
                       value={item.descripcion}
@@ -1065,48 +1064,40 @@ export default function PantallaConfirmando({ navigation }: Props) {
                       {item.descripcion || 'Producto sin descripción'}
                     </Text>
                   )}
-                </View>
-                {/* Acciones del producto: solo iconos, en una fila compacta. El
-                    lapiz edita el nombre; los demas abren su panel debajo. */}
-                <View style={estilosItem.filaAcciones}>
-                  {puedeEditarDescripcion ? (
+                  {/* Acciones del producto: solo iconos, arriba a la derecha;
+                      cada una abre su panel debajo. */}
+                  <View style={estilosItem.filaAcciones}>
+                    {puedeVerHistorial ? (
+                      <BotonAccionItem
+                        icono={historialAbierto ? 'time' : 'time-outline'}
+                        etiqueta="Historial"
+                        activo={historialAbierto}
+                        onPress={() => alternarHistorial(item.id)}
+                      />
+                    ) : null}
+                    {puedeDevolver ? (
+                      <BotonAccionItem
+                        icono="arrow-undo-outline"
+                        etiqueta="Devolución"
+                        activo={devolucionAbierta}
+                        onPress={() => alternarDevolucion(item.id)}
+                      />
+                    ) : null}
+                    {puedeNoEntregar ? (
+                      <BotonAccionItem
+                        icono="remove-circle-outline"
+                        etiqueta="No se entrega"
+                        activo={noEntregadoAbierto}
+                        onPress={() => alternarNoEntregado(item.id)}
+                      />
+                    ) : null}
                     <BotonAccionItem
-                      icono={descripcionEditada || descripcionAbierta ? 'pencil' : 'pencil-outline'}
-                      etiqueta="Editar nombre"
-                      activo={descripcionEditada || descripcionAbierta}
-                      onPress={() => alternarDescripcion(item.id)}
+                      icono={item.nota.trim() ? 'document-text' : 'document-text-outline'}
+                      etiqueta="Nota"
+                      activo={!!item.nota.trim() || notaAbierta}
+                      onPress={() => alternarNota(item.id)}
                     />
-                  ) : null}
-                  {puedeVerHistorial ? (
-                    <BotonAccionItem
-                      icono={historialAbierto ? 'time' : 'time-outline'}
-                      etiqueta="Historial"
-                      activo={historialAbierto}
-                      onPress={() => alternarHistorial(item.id)}
-                    />
-                  ) : null}
-                  {puedeDevolver ? (
-                    <BotonAccionItem
-                      icono="arrow-undo-outline"
-                      etiqueta="Devolución"
-                      activo={devolucionAbierta}
-                      onPress={() => alternarDevolucion(item.id)}
-                    />
-                  ) : null}
-                  {puedeNoEntregar ? (
-                    <BotonAccionItem
-                      icono="remove-circle-outline"
-                      etiqueta="No se entrega"
-                      activo={noEntregadoAbierto}
-                      onPress={() => alternarNoEntregado(item.id)}
-                    />
-                  ) : null}
-                  <BotonAccionItem
-                    icono={item.nota.trim() ? 'document-text' : 'document-text-outline'}
-                    etiqueta="Nota"
-                    activo={!!item.nota.trim() || notaAbierta}
-                    onPress={() => alternarNota(item.id)}
-                  />
+                  </View>
                 </View>
 
                 {historialAbierto ? (
@@ -1161,7 +1152,7 @@ export default function PantallaConfirmando({ navigation }: Props) {
 
                 {noEntregadoAbierto ? (
                   <View style={styles.devolucionCaja}>
-                    <Text style={styles.etiquetaSeccion}>No se entrega -- cantidad</Text>
+                    <Text style={styles.etiquetaSeccion}>Cantidad que no se entrega</Text>
                     <TextInput
                       value={draftNoEntregado.cantidad}
                       onChangeText={(texto) => actualizarDraftNoEntregado(item.id, { cantidad: texto })}
@@ -1170,24 +1161,6 @@ export default function PantallaConfirmando({ navigation }: Props) {
                       placeholderTextColor="#8193bb"
                       style={styles.inputCantidad}
                     />
-                    <View style={styles.chipsEnvoltorio}>
-                      <Pressable
-                        onPress={() =>
-                          actualizarDraftNoEntregado(item.id, { cantidad: String(item.cantidad_pendiente) })
-                        }
-                        style={[styles.chipSede, styles.chipSedeFila, todoNoEntregado && styles.chipSedeActiva]}
-                      >
-                        <Ionicons
-                          name="remove-circle-outline"
-                          size={14}
-                          color={todoNoEntregado ? '#fff' : NEUTRAL_400}
-                        />
-                        <Text style={[styles.chipSedeTexto, todoNoEntregado && styles.chipSedeTextoActivo]}>
-                          Todo (tachar)
-                        </Text>
-                      </Pressable>
-                    </View>
-
                     <Text style={styles.etiquetaSeccion}>Motivo</Text>
                     <View style={styles.chipsEnvoltorio}>
                       {MOTIVOS_NO_ENTREGADO.map((m) => {
@@ -1214,9 +1187,6 @@ export default function PantallaConfirmando({ navigation }: Props) {
                         style={styles.inputCantidad}
                       />
                     ) : null}
-                    <Text style={styles.previewSubtexto}>
-                      Esa cantidad queda cerrada sin entregarse -- deja de estar pendiente.
-                    </Text>
 
                     <Pressable
                       disabled={!puedeRegistrarNoEntregado}
@@ -2061,10 +2031,11 @@ const estilosItem = StyleSheet.create({
   otrosContadorTexto: { color: NEUTRAL_400, fontSize: 12.5, fontFamily: FUENTE_BODY_SEMI },
   tarjetaCompleta: { borderColor: 'rgba(52,211,153,0.35)' },
   tarjetaError: { borderColor: 'rgba(248,113,113,0.45)' },
-  filaAcciones: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  filaAcciones: { flexDirection: 'row', gap: 4, alignSelf: 'flex-start' },
+  filaTituloProducto: { alignItems: 'flex-start', gap: 8 },
   botonAccion: {
-    width: 40,
-    height: 40,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 12,
