@@ -251,11 +251,9 @@ function VisorFirma({
   );
 }
 
-// Boton-chip para las acciones secundarias de cada item (historial,
-// devolucion, nota) -- mismo onPress/condicion que antes, solo un area de
-// toque mas grande y clara que un Ionicons suelto.
-// Acciones secundarias del producto: icono + texto corto, para que no haya
-// que adivinar que hace cada icono.
+// Acciones secundarias del producto (historial, devolucion, no se entrega,
+// nota): solo icono, en un boton cuadrado de 44 px. La etiqueta queda como
+// accessibilityLabel para lectores de pantalla.
 function BotonAccionItem({
   icono,
   etiqueta,
@@ -272,6 +270,7 @@ function BotonAccionItem({
       onPress={onPress}
       hitSlop={4}
       accessibilityRole="button"
+      accessibilityLabel={etiqueta}
       accessibilityState={{ selected: activo }}
       style={({ pressed }) => [
         estilosItem.botonAccion,
@@ -279,8 +278,7 @@ function BotonAccionItem({
         pressed && { opacity: 0.7 },
       ]}
     >
-      <Ionicons name={icono} size={16} color={activo ? ACENTO : NEUTRAL_400} />
-      <Text style={[estilosItem.botonAccionTexto, activo && { color: ACENTO }]}>{etiqueta}</Text>
+      <Ionicons name={icono} size={20} color={activo ? ACENTO : NEUTRAL_400} />
     </Pressable>
   );
 }
@@ -2062,12 +2060,11 @@ const estilosItem = StyleSheet.create({
   tarjetaError: { borderColor: 'rgba(248,113,113,0.45)' },
   filaAcciones: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   botonAccion: {
-    minHeight: 40,
-    flexDirection: 'row',
+    width: 44,
+    height: 44,
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    borderRadius: 20,
+    justifyContent: 'center',
+    borderRadius: 12,
     backgroundColor: NEUTRAL_800,
   },
   botonAccionTexto: { color: NEUTRAL_400, fontSize: 13, fontFamily: FUENTE_BODY_SEMI },
