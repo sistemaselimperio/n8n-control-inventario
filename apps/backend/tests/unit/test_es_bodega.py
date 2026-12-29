@@ -101,3 +101,121 @@ async def test_registrar_aprendizaje_deja_un_evento_por_referencia_nueva(pool, c
         sede_id="sede-1",
     )
     assert conn.eventos_log() == [EventoLog.EXCEPCION_BODEGA_APRENDIDA.value]
+
+
+# --------------------------------------------------------------------------
+# Regla "bodega por regla": unidad O grupo/subgrupo O peso (puro, sin base de datos)
+# --------------------------------------------------------------------------
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "detalle, esperado",
+    [
+        ("REBROTE X 10 KG", 10.0),
+        ("REBROTE X KG", None),
+        ("RINGO ADULTOS X 30 KG", 30.0),
+        ("MIRRINGO ARENA X 10KG", 10.0),
+        ("AGILITY GRAN ADUL X 8 KG", 8.0),
+        ("SAL SOMEX MB CON SELENIO X 10 KG MOCHILA", 10.0),
+        ("UREA X 50 KG", 50.0),
+        ("ABONO * 40 KILOS", 40.0),
+        ("ABONO X 10KL", 10.0),
+        ("ABONO X 25K", 25.0),
+        ("ABONO X  46 KG", 46.0),
+        ("ABONO X 12.5KG", 12.5),
+        ("ABONO X 12,5 KG", 12.5),
+        ("COMIDA X 3.5 LB (1.59 KG)", None),  # 1.59 no es 59 kg
+        ("NUTRIPLEX NPK20 KL", None),  # 20 pegado a letras: no es un peso
+        ("FERTILIZANTE 50 KG", 50.0),  # numero suelto como token aparte
+        ("FERTILIZANTE 25 KL", 25.0),
+        ("MAXX10 KG", None),
+        ("LIBRE", None),
+    ],
+)
+def test_peso_en_kg_es_estricto(detalle, esperado):
+    assert es_bodega.peso_en_kg(detalle) == esperado
+
+
+@pytest.mark.parametrize(
+    "detalle, esperado",
+    [
+        ("BOROZINCO X 20 LTS", True),
+        ("ACEITE X 1 LITRO", True),
+        ("ACEITE X 5 LITROS", True),
+        ("ACEITE 20LT", True),
+        ("VITAMINA X 100 ML", True),
+        ("VITAMINA X 100 CC", True),
+        ("BIDON X GALON", True),
+        ("ABONO X 25 KG", False),
+        ("SALES MULTIPLE", False),
+        ("CALCIO", False),
+    ],
+)
+def test_detecta_liquidos(detalle, esperado):
+    assert es_bodega.parece_liquido(detalle) is esperado
+
+
+def test_obsoletos_se_reconocen():
+    for detalle in ("PRODUCTO NO FACTURAR", "X N/F", "Y NO/F", "** VIEJO", "COSA ELIMINADO"):
+        assert es_bodega.es_obsoleto(detalle), detalle
+    assert not es_bodega.es_obsoleto("CONCENTRADO NORMAL")
+
+
+@pytest.mark.parametrize(
+    "unidad, grupo, subgrupo, detalle, esperado",
+    [
+        # 1. unidad
+        ("BULTO", "", "", "LO QUE SEA", True),
+        ("kilo", "", "", "LO QUE SEA", True),
+        ("UND", "", "", "TORNILLO", False),
+        # 2. subgrupos de concentrados / sales
+        ("UND", "", "G3A", "CONCENTRADO CERDOS", True),
+        ("UND", "", "G3B", "CONCENTRADO AVES", True),
+        ("UND", "", "G3C", "CONCENTRADO VACAS", True),
+        ("UND", "", "G3E", "PECES", True),
+        ("UND", "", "G3F", "SAL", True),
+        ("UND", "", "G3H", "EQUINOS", True),
+        ("UND", "", "g3a", "concentrado", True),
+        # grupo antiguo de concentrados y sales
+        ("UND", "00000003", "", "C. CONTELAC 16 P.", True),
+        ("UND", "00000003", "", "MELAZA BOLSA X KILO", True),
+        # liquidos y accesorios quedan fuera de la regla de grupo
+        ("UND", "", "G3F", "SAL LIQUIDA X 20 LTS", False),
+        ("UND", "", "G3F", "VASO DOSIFICADOR", False),
+        ("UND", "", "G3F", "MEDIDOR SAL", False),
+        # obsoletos
+        ("UND", "", "G3A", "CONCENTRADO NO FACTURAR", False),
+        ("UND", "00000003", "", "VIEJO N/F", False),
+        ("UND", "", "G3A", "** CONCENTRADO", False),
+        ("UND", "", "G3A", "CONCENTRADO ELIMINADO", False),
+        # 3. G3/G4 por peso >= 10 kg
+        ("UND", "", "G3D", "RINGO ADULTOS X 30 KG", True),
+        ("UND", "", "G3D", "MIRRINGO ARENA X 10KG", True),
+        ("UND", "", "G3D", "AGILITY GRAN ADUL X 8 KG", False),
+        ("UND", "", "G3D", "REBROTE X KG", False),
+        ("UND", "", "G4A", "UREA X 50 KG", True),
+        ("UND", "", "G4D", "ENMIENDA X 25KG", True),
+        ("UND", "", "G4B", "FOLIAR X 20 LTS", False),
+        ("UND", "G4", "", "ABONO X 25 KG", True),
+        ("UND", "G3", "", "ALIMENTO X 25 KG", True),
+        ("UND", "", "G3D", "ALIMENTO X 3.5 LB (1.59 KG)", False),
+        ("UND", "", "G3D", "SAL SOMEX MB CON SELENIO X 10 KG MOCHILA", True),
+        # peso fuera de G3/G4 no cuenta
+        ("UND", "", "G5A", "ALGO X 50 KG", False),
+        ("UND", "", "", "ALGO X 50 KG", False),
+    ],
+)
+def test_es_bodega_por_regla(unidad, grupo, subgrupo, detalle, esperado):
+    assert es_bodega.es_bodega_por_regla(unidad, grupo, subgrupo, detalle) is esperado
+
+
+def test_decidir_cae_al_sugerido_solo_si_el_agente_no_manda_unidad_grupo_ni_subgrupo():
+    d = es_bodega.decidir_bodega_por_regla
+    assert d("", "", "", "ARROZ", True) is True  # agente anterior: solo mandaba bodega
+    assert d("", "", "", "ARROZ", False) is False
+    assert d("UND", "", "", "ARROZ", True) is False  # con unidad manda la regla
+    assert d("", "", "G3A", "CONCENTRADO", False) is True  # con subgrupo manda la regla
+    assert d("", "00000003", "", "SAL", False) is True
+    assert d("", "", "G3D", "ALGO X 5 KG", True) is False

@@ -13,7 +13,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from app.models.log import EventoLog
 from app.models.syscafe import FacturaSyscafe
 from app.services.duplicates import _TIPO_SEDE_DUENA
-from app.services.es_bodega import bodega_por_unidad, normalizar_referencia_item
+from app.services.es_bodega import decidir_bodega_por_regla, normalizar_referencia_item
 from app.services.logging_service import registrar_evento
 
 # Colombia no tiene horario de verano: un desfase fijo evita depender de tzdata.
@@ -66,7 +66,9 @@ async def _registrar_factura(conn, factura: FacturaSyscafe, excepciones: set[str
             return None
         items_bodega = 0
         for item in factura.items:
-            por_unidad = bodega_por_unidad(item.unidad, item.sugerido_bodega)
+            por_unidad = decidir_bodega_por_regla(
+                item.unidad, item.grupo, item.subgrupo, item.descripcion, item.sugerido_bodega
+            )
             es_bodega = por_unidad or normalizar_referencia_item(item.referencia) in excepciones
             items_bodega += es_bodega
             await conn.execute(

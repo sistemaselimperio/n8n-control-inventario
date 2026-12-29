@@ -110,6 +110,32 @@ async def test_items_otros_se_guardan_con_es_bodega_falso_y_los_de_excepcion_o_u
     assert [c[2][4:] for c in inserts] == [(True, True), (False, False), (False, True), (False, False)]
 
 
+def test_modelo_item_acepta_grupo_y_subgrupo_opcionales():
+    f = FacturaSyscafe(
+        **factura(items=[{"referencia": "A", "cantidad": 1, "grupo": " 00000003 ", "subgrupo": " g3a ", "unidad": None}])
+    )
+    assert (f.items[0].grupo, f.items[0].subgrupo, f.items[0].unidad) == ("00000003", "G3A", "")
+    f = FacturaSyscafe(**factura(items=[{"referencia": "A", "cantidad": 1}]))
+    assert (f.items[0].grupo, f.items[0].subgrupo) == ("", "")
+
+
+async def test_items_por_grupo_o_peso_se_guardan_como_bodega(pool, conn):
+    conn.responder("fetchval", "insert into entregas", "entrega-1")
+    items = [
+        {"referencia": "C1", "descripcion": "CONCENTRADO", "cantidad": 1, "unidad": "UND", "subgrupo": "G3A",
+         "sugerido_bodega": True},
+        {"referencia": "C2", "descripcion": "RINGO ADULTOS X 30 KG", "cantidad": 1, "unidad": "UND",
+         "subgrupo": "G3D", "sugerido_bodega": True},
+        {"referencia": "C3", "descripcion": "BOROZINCO X 20 LTS", "cantidad": 1, "unidad": "UND",
+         "subgrupo": "G4A", "sugerido_bodega": True},
+        {"referencia": "C4", "descripcion": "SAL VIEJA", "cantidad": 1, "unidad": "", "grupo": "00000003",
+         "sugerido_bodega": False},
+    ]
+    await syscafe_sync.registrar_facturas(pool, lote(factura(items=items)))
+    inserts = conn.sql_ejecutado("insert into entrega_items")
+    assert [c[2][4:] for c in inserts] == [(True, True), (True, True), (False, False), (True, True)]
+
+
 async def test_evento_de_sincronizacion_cuenta_los_items_de_bodega(pool, conn):
     conn.responder("fetchval", "insert into entregas", "entrega-1")
     items = [
