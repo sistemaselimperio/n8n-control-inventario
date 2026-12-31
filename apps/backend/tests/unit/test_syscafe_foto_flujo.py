@@ -216,9 +216,20 @@ async def test_syscafe_con_foto_confirma_y_guarda_la_primera_como_de_creacion(po
     await aplicar_actualizacion_items(
         ENTREGA, [item(entregado_hoy=2)], evidencia_url=URL, hash_evidencia="h-1", **BASE
     )
-    _, sql, args = conn.sql_ejecutado("set evidencia_url")[0]
+    _, sql, args = conn.sql_ejecutado("evidencia_url = $2, hash_evidencia = $3")[0]
     assert "evidencia_creacion_url = coalesce(evidencia_creacion_url, $2)" in sql
     assert args == (ENTREGA, URL, "h-1")
+
+
+async def test_syscafe_primera_foto_fija_la_hora_de_captura(pool, conn):
+    # La entrega pre-creada desde SysCafe solo trae la fecha (00:00); la hora
+    # que se muestra debe ser la de la primera foto del bodeguero.
+    preparar_syscafe(conn)
+    await aplicar_actualizacion_items(
+        ENTREGA, [item(entregado_hoy=2)], evidencia_url=URL, hash_evidencia="h-1", **BASE
+    )
+    _, sql, _ = conn.sql_ejecutado("evidencia_url = $2, hash_evidencia = $3")[0]
+    assert "when evidencia_creacion_url is null and origen = 'syscafe' then now()" in sql
 
 
 async def test_syscafe_solo_nota_o_firma_no_exige_foto(pool, conn):

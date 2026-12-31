@@ -920,10 +920,17 @@ async def aplicar_actualizacion_items(
                 )
 
             if evidencia_url and hash_evidencia:
+                # Una entrega pre-creada desde SysCafe solo trae la fecha de la
+                # factura (00:00): la primera foto fija la hora real de captura.
+                # En el SET, evidencia_creacion_url se lee con su valor previo.
                 await conn.execute(
                     """
                     update entregas
-                    set evidencia_url = $2, hash_evidencia = $3,
+                    set capturado_at = case
+                            when evidencia_creacion_url is null and origen = 'syscafe' then now()
+                            else capturado_at
+                        end,
+                        evidencia_url = $2, hash_evidencia = $3,
                         evidencia_creacion_url = coalesce(evidencia_creacion_url, $2),
                         actualizado_at = now()
                     where id = $1::uuid
